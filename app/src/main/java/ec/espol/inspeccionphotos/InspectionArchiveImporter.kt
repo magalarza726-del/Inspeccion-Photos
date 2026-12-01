@@ -30,7 +30,12 @@ class InspectionArchiveImporter(private val context: Context) {
             }
             val rootJson = manifest.optJSONObject("root") ?: error("El manifiesto no contiene una carpeta raíz")
             val rootZipPath = "fotos/${sanitizePathSegment(rootJson.optString("name").ifBlank { "Proyecto" })}"
-            return decodeNode(rootJson, File(tempRoot, rootZipPath))
+            val imported = decodeNode(rootJson, File(tempRoot, rootZipPath))
+            val vtJson = File(tempRoot, "estructura/informe_vt.json")
+            if (vtJson.isFile) {
+                VtReportStore(context).importReport(vtJson.readText(), imported.id)
+            }
+            return imported
         } finally {
             runCatching { tempRoot.deleteRecursively() }
         }
@@ -78,6 +83,8 @@ class InspectionArchiveImporter(private val context: Context) {
                     PhotoItem(
                         name = displayName,
                         path = destination.absolutePath,
+                        id = photoJson.optString("id")
+                            .ifBlank { UUID.randomUUID().toString() },
                         observation = photoJson.optString("observation")
                     )
                 )

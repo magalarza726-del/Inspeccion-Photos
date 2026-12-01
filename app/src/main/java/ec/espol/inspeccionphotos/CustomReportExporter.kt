@@ -741,14 +741,15 @@ object CustomReportExporter {
             put("reportMainImage", File(f.reportMainImagePath).takeIf { f.reportMainImagePath.isNotBlank() && it.exists() }?.name ?: "")
             put("photos", org.json.JSONArray().apply {
                 f.photos.forEachIndexed { index, p ->
-                    put(JSONObject().put("order", index).put("name", p.name).put("observation", p.observation))
+                    put(JSONObject().put("order", index).put("name", p.name)
+                        .put("id", p.id).put("observation", p.observation))
                 }
             })
             put("children", org.json.JSONArray().apply { f.children.forEachIndexed { index, child -> put(node(child).put("order", index)) } })
         }
         return JSONObject()
             .put("format","inspeccion-photos-folder-structure")
-            .put("version",3)
+            .put("version",4)
             .put("root",node(root))
             .toString(2)
     }
