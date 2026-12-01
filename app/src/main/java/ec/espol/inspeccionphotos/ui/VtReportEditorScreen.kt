@@ -164,6 +164,7 @@ fun VtReportEditorScreen(
                                             approvedRole=d.approvedRole,
                                             officialCells=report.officialCells+d.officialCells,
                                             photoColumns=d.photoColumns,photoRows=d.photoRows,
+                                            showPhotoNames=d.showPhotoNames,
                                             leftLogoId=d.leftLogoId,rightLogoId=d.rightLogoId
                                         )
                                         android.widget.Toast.makeText(context,
@@ -365,6 +366,13 @@ fun VtReportEditorScreen(
                                         update { it.copy(photoRows=n) }
                                     },label={Text("$n")})
                                 }
+                            }
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                Checkbox(checked=report.showPhotoNames,onCheckedChange={show ->
+                                    update { it.copy(showPhotoNames=show) }
+                                })
+                                Text("Mostrar nombres de las fotografías en PDF y Excel",
+                                    color=palette.text,fontSize=12.sp)
                             }
                             Spacer(Modifier.height(6.dp))
                             Text("Logos del encabezado",color=palette.text,fontWeight=FontWeight.Bold)

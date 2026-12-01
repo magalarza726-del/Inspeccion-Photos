@@ -72,6 +72,7 @@ data class VtReport(
     /** Cuadrícula fotográfica configurable, solo anexo (2 a 4 por eje). */
     val photoColumns: Int = 2,
     val photoRows: Int = 3,
+    val showPhotoNames: Boolean = true,
     /** Identificadores locales de la biblioteca de logos; vacío = logos originales. */
     val leftLogoId: String = "",
     val rightLogoId: String = "",
@@ -171,6 +172,7 @@ class VtReportStore(context: Context) {
         put("officialCells", JSONObject(r.officialCells))
         put("photoColumns", r.photoColumns.coerceIn(2,4))
         put("photoRows", r.photoRows.coerceIn(2,4))
+        put("showPhotoNames", r.showPhotoNames)
         put("leftLogoId", r.leftLogoId)
         put("rightLogoId", r.rightLogoId)
     }
@@ -206,6 +208,7 @@ class VtReportStore(context: Context) {
             }.orEmpty(),
             photoColumns=j.optInt("photoColumns",2).coerceIn(2,4),
             photoRows=j.optInt("photoRows",3).coerceIn(2,4),
+            showPhotoNames=j.optBoolean("showPhotoNames",true),
             leftLogoId=j.optString("leftLogoId"),
             rightLogoId=j.optString("rightLogoId"),
             updatedAt=j.optLong("updatedAt")

@@ -19,8 +19,8 @@ import kotlin.math.min
 object VtReportExporter {
     private const val W=595
     private const val H=842
-    private const val L=21f
-    private const val R=574f
+    private const val L=28.346f
+    private const val R=566.654f
     private val border=Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color=Color.BLACK;style=Paint.Style.STROKE;strokeWidth=.65f
     }
@@ -63,10 +63,12 @@ object VtReportExporter {
         val joint=report.joints.firstOrNull {
             it.id==(report.photoJointIds[e.key]?:report.photoJointIds[e.path])
         }
-        val line1=listOfNotNull(joint?.number?.takeIf{it.isNotBlank()},photo.name)
-            .joinToString(" · ")
-        val top=y+17f
-        val height=(h-38f).coerceAtLeast(12f)
+        val line1=listOfNotNull(joint?.number?.takeIf{it.isNotBlank()},
+            photo.name.takeIf{report.showPhotoNames}).joinToString(" · ")
+        val observation=photo.observation.replace('\n',' ').trim()
+        val top=y+if(line1.isBlank())3f else 17f
+        val bottom=if(observation.isBlank())3f else 20f
+        val height=(h-(top-y)-bottom).coerceAtLeast(12f)
         // Fotos completas: nunca recortar bordes ni deformar la relación de aspecto.
         val f=File(e.path)
         runCatching {
@@ -81,18 +83,23 @@ object VtReportExporter {
                 }finally{bmp.recycle()}
             }
         }
-        label(c,line1,x+3f,y+11f,w-6f)
-        label(c,photo.observation.replace('\n',' '),x+3f,y+h-8f,w-6f)
+        if(line1.isNotBlank())label(c,line1,x+3f,y+11f,w-6f)
+        if(observation.isNotBlank())label(c,observation,x+3f,y+h-7f,w-6f)
     }
     private fun header(context:Context,c:Canvas,r:VtReport,page:Int,total:Int,text:String) {
         VtOfficialTemplateRenderer.draw(context,c,1,r,page,total,headerOnly=true)
-        c.drawRect(L,251f,R,292f,border)
-        // El encabezado del anexo sigue siendo el del Excel, sin portada adicional.
-        val words=text.split(" ")
-        val first=words.take((words.size+1)/2).joinToString(" ")
-        val last=words.drop((words.size+1)/2).joinToString(" ")
-        fit(c,first,W/2f,266f,R-L-15f,title)
-        fit(c,last,W/2f,281f,R-L-15f,title)
+        val titleTop=252f
+        val titleBottom=292f
+        c.drawRect(L,titleTop,R,titleBottom,border)
+        val lines=if(text.startsWith("REPORTE FOTOGRÁFICO:")) {
+            listOf("REPORTE FOTOGRÁFICO: INSPECCIÓN","VISUAL DE SOLDADURA")
+        } else listOf(text)
+        val step=13f
+        val initial=(titleTop+titleBottom)/2f-
+            ((lines.size-1)*step)/2f-(title.ascent()+title.descent())/2f
+        lines.forEachIndexed{index,line->
+            fit(c,line,(L+R)/2f,initial+index*step,R-L-14f,title)
+        }
     }
     private fun wrap(text:String,max:Int):List<String> {
         val lines=mutableListOf<String>()
