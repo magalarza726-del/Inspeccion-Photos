@@ -58,6 +58,11 @@ data class VtReport(
     val joints: List<VtJoint> = emptyList(),
     /** ID persistente de fotografía -> ID de junta. Se migran rutas antiguas al abrir. */
     val photoJointIds: Map<String, String> = emptyMap(),
+    /** Celdas editables de las primeras dos páginas del formato Excel oficial.
+     * Las claves son referencias originales, por ejemplo W16 o AE96.
+     * Nunca se escriben dentro de celdas nuevas ni se altera la plantilla.
+     */
+    val officialCells: Map<String, String> = emptyMap(),
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -144,6 +149,7 @@ class VtReportStore(context: Context) {
         put("updatedAt",r.updatedAt)
         put("joints",JSONArray(r.joints.map(::jointToJson)))
         put("photoJointIds",JSONObject(r.photoJointIds))
+        put("officialCells", JSONObject(r.officialCells))
     }
     private fun fromJson(j:JSONObject) : VtReport {
         val a=j.optJSONArray("joints")?:JSONArray()
@@ -166,6 +172,9 @@ class VtReportStore(context: Context) {
             approvedBy=j.optString("approvedBy"),
             joints=List(a.length()) { jointFromJson(a.getJSONObject(it)) },
             photoJointIds=ids.keys().asSequence().associateWith { ids.optString(it) },
+            officialCells=j.optJSONObject("officialCells")?.let { cellMap ->
+                cellMap.keys().asSequence().associateWith { cellMap.optString(it) }
+            }.orEmpty(),
             updatedAt=j.optLong("updatedAt")
         )
     }
