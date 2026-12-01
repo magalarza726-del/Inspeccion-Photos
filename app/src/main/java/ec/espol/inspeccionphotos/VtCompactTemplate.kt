@@ -154,7 +154,8 @@ internal object VtCompactTemplate {
         // para no deformar las figuras ni invadir Denominación.
         val sourceImages=page.getJSONArray("img")
         val images=JSONArray()
-        val gap=full*.10f
+        // 4 % de separación permite mantener el aumento objetivo del 50 %.
+        val gap=full*.04f
         val slotW=(full-gap)/2f
         val availableH=pos(109)-pos(89)
         for(i in 0 until sourceImages.length()) {
@@ -166,7 +167,7 @@ internal object VtCompactTemplate {
             }
             val originalW=img.getDouble(3).toFloat()
             val originalH=img.getDouble(4).toFloat()
-            val factor=minOf(1.5f,slotW*.95f/originalW,
+            val factor=minOf(1.5f,slotW*.99f/originalW,
                 availableH*.94f/originalH)
             val w=originalW*factor
             val height=originalH*factor
