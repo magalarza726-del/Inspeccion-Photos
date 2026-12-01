@@ -59,6 +59,21 @@ internal object VtCompactTemplate {
             compact?.let { return it }
         }
         val copy=JSONObject(source.toString())
+        // Reparar los rangos de lectura originales del Excel. En estas celdas
+        // el contenido desborda columnas vacías (Excel lo muestra completo),
+        // pero el Canvas previo recortaba el texto al primer ancho de columna.
+        // Se extiende solo hacia celdas originalmente vacías, sin inventar
+        // campos ni desplazar las secciones oficiales.
+        val sourcePages=copy.getJSONArray("pages")
+        for(p in 0 until sourcePages.length()) {
+            val fixed=sourcePages.getJSONObject(p).getJSONArray("cells")
+            for(i in 0 until fixed.length()) {
+                val cell=fixed.getJSONArray(i)
+                val span=VtOriginalTextSpans.effectiveColumns(cell.getString(0),
+                    cell.getInt(3))
+                if(span!=cell.getInt(3))cell.put(3,span)
+            }
+        }
         val page=copy.getJSONArray("pages").getJSONObject(1)
         val sizes=page.getJSONArray("rows")
         // Las dos filas de Denominación deben ocupar idéntica altura
