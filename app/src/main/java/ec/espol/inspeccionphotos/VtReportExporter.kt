@@ -263,7 +263,7 @@ object VtReportExporter {
             } else {
                 c.drawText("Archivo no disponible", x + 8f, imgTop + 30f, tinyFont)
             }
-            val jointId = report.photoJointIds[e.path]
+            val jointId = report.photoJointIds[e.key] ?: report.photoJointIds[e.path]
             val joint = report.joints.firstOrNull { it.id == jointId }
             val descriptor = if (joint != null) " · Junta ${joint.number.ifBlank { joint.element }}" else ""
             c.drawText(fitText("FOTO ${index + 1}$descriptor · ${e.photo.name}",width - 12f,tableBold),
@@ -340,7 +340,7 @@ object VtReportExporter {
                     note("JUNTA ${j.number.ifBlank { "${idx+1}" }} · ${j.element}",j.observations,"OBSERVACIONES DE JUNTAS")
                 }
                 observedPhotos.forEach { e ->
-                    val joint = report.joints.firstOrNull { it.id == report.photoJointIds[e.path] }
+                    val joint = report.joints.firstOrNull { it.id == (report.photoJointIds[e.key] ?: report.photoJointIds[e.path]) }
                     val label = listOf(e.photo.name,e.folderPath,joint?.number.orEmpty())
                         .filter { it.isNotBlank() }.joinToString(" · ")
                     note(label,e.photo.observation,"OBSERVACIONES DE FOTOGRAFÍAS")

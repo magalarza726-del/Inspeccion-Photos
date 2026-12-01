@@ -549,8 +549,10 @@ fun InspeccionPhotosApp() {
             if (src.exists()) {
                 val dest = File(mediaStore.photosDir(newId), src.name)
                 src.copyTo(dest, overwrite = true)
-                photo.copy(path = dest.absolutePath, originalPath = "")
-            } else photo.copy(path = "", originalPath = "")
+                photo.copy(path = dest.absolutePath, originalPath = "",
+                    id = UUID.randomUUID().toString())
+            } else photo.copy(path = "", originalPath = "",
+                id = UUID.randomUUID().toString())
         }
         val copiedChildren = source.children.map { duplicateFolderFiles(it) }
         val copiedMainImage = source.reportMainImagePath.takeIf { it.isNotBlank() }?.let { path ->
@@ -734,6 +736,7 @@ fun InspeccionPhotosApp() {
                     }
                     val moved = photo.copy(name = dest.name, path = dest.absolutePath,
                         originalPath = if (copy) "" else backupCopy?.absolutePath.orEmpty(),
+                        id = if (copy) UUID.randomUUID().toString() else photo.id,
                         modifiedAtMillis = System.currentTimeMillis())
                     moved to dest
                 }

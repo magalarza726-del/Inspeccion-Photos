@@ -39,11 +39,12 @@ fun VtReportEditorScreen(
     onShare: (VtReport) -> Unit
 ) {
     var report by remember(folder.id) {
-        mutableStateOf(store.load(folder.id) ?: store.fresh(folder,companyName))
+        val loaded = store.load(folder.id) ?: store.fresh(folder,companyName)
+        mutableStateOf(store.normalizeLinks(loaded, VtEvidenceCollector.collect(folder)))
     }
     var tab by remember(folder.id) { mutableStateOf("Datos") }
     var editingJointId by remember { mutableStateOf<String?>(null) }
-    var assigningPhotoPath by remember { mutableStateOf<String?>(null) }
+    var assigningPhotoKey by remember { mutableStateOf<String?>(null) }
     var confirmRemoveId by remember { mutableStateOf<String?>(null) }
     val photos = remember(folder) { VtEvidenceCollector.collect(folder) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -165,7 +166,7 @@ fun VtReportEditorScreen(
                             ) {
                                 items(photos,key={it.path}) { evidence ->
                                     val selected=report.joints.firstOrNull {
-                                        it.id==report.photoJointIds[evidence.path]
+                                        it.id==report.photoJointIds[evidence.key]
                                     }
                                     Surface(color=palette.surface,border=BorderStroke(1.dp,palette.border),
                                         shape=RoundedCornerShape(12.dp)){
@@ -183,7 +184,7 @@ fun VtReportEditorScreen(
                                                         fontSize=10.sp,maxLines=2,
                                                         overflow=TextOverflow.Ellipsis)
                                             }
-                                            TextButton(onClick={assigningPhotoPath=evidence.path}) {
+                                            TextButton(onClick={assigningPhotoKey=evidence.key}) {
                                                 Text(selected?.number ?: "Vincular",fontSize=11.sp)
                                             }
                                         }
@@ -235,19 +236,19 @@ fun VtReportEditorScreen(
             onSave={changed->updateJoint(changed);editingJointId=null}
         )
     }
-    assigningPhotoPath?.let { path ->
+    assigningPhotoKey?.let { key ->
         VtPhotoAssignmentDialog(
-            path=path,
-            currentJointId=report.photoJointIds[path],
+            path=photos.firstOrNull { it.key == key }?.path.orEmpty(),
+            currentJointId=report.photoJointIds[key],
             joints=report.joints,
             palette=palette,
-            onDismiss={assigningPhotoPath=null},
+            onDismiss={assigningPhotoKey=null},
             onAssign={jointId->
                 update { current ->
-                    current.copy(photoJointIds=if(jointId==null)current.photoJointIds-path
-                        else current.photoJointIds+(path to jointId))
+                    current.copy(photoJointIds=if(jointId==null)current.photoJointIds-key
+                        else current.photoJointIds+(key to jointId))
                 }
-                assigningPhotoPath=null
+                assigningPhotoKey=null
             }
         )
     }

@@ -78,6 +78,7 @@ class InspectionRepository(private val context: Context) {
         .put("originalPath", photo.originalPath)
         .put("createdAtMillis", photo.createdAtMillis)
         .put("modifiedAtMillis", photo.modifiedAtMillis)
+        .put("id", photo.id)
 
     private fun decode(text: String): List<Inspection> {
         val trimmed = text.trim()
@@ -171,6 +172,10 @@ class InspectionRepository(private val context: Context) {
                     PhotoItem(
                         name = p.optString("name"),
                         path = p.optString("path"),
+                        id = p.optString("id").takeIf { it.isNotBlank() }
+                            ?: java.util.UUID.nameUUIDFromBytes(
+                                p.optString("path").toByteArray(Charsets.UTF_8)
+                            ).toString(),
                         observation = p.optString("observation"),
                         originalPath = p.optString("originalPath"),
                         createdAtMillis = p.optLong("createdAtMillis", File(p.optString("path")).lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()),

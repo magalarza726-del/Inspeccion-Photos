@@ -52,5 +52,7 @@ data class PhotoItem(
     /** Copia de seguridad del archivo original cuando se guarda una edición. */
     val originalPath: String = "",
     val createdAtMillis: Long = System.currentTimeMillis(),
-    val modifiedAtMillis: Long = createdAtMillis
+    val modifiedAtMillis: Long = createdAtMillis,
+    /** Identificador persistente. No cambia al renombrar ni mover el archivo. */
+    val id: String = java.util.UUID.randomUUID().toString()
 )

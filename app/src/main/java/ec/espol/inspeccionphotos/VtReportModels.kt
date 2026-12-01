@@ -56,13 +56,14 @@ data class VtReport(
     val reviewedBy: String = "",
     val approvedBy: String = "",
     val joints: List<VtJoint> = emptyList(),
-    /** Fotografía existente -> id de junta; sin asociación se exporta por carpeta. */
+    /** ID persistente de fotografía -> ID de junta. Se migran rutas antiguas al abrir. */
     val photoJointIds: Map<String, String> = emptyMap(),
     val updatedAt: Long = System.currentTimeMillis()
 )
 
 data class VtEvidence(val photo: PhotoItem, val folderPath: String, val folderId: String) {
     val path: String get() = photo.path
+    val key: String get() = photo.id
 }
 
 object VtEvidenceCollector {
@@ -152,6 +153,17 @@ class VtReportStore(context: Context) {
             tmp.delete()
         }
     }
+    /** Actualiza asociaciones antiguas basadas en rutas al ID estable de cada foto. */
+    fun normalizeLinks(report: VtReport, evidence: List<VtEvidence>): VtReport {
+        if (report.photoJointIds.isEmpty()) return report
+        val links = report.photoJointIds.toMutableMap()
+        evidence.forEach { photo ->
+            val old = links.remove(photo.path)
+            if (old != null && photo.key !in links) links[photo.key] = old
+        }
+        return if (links == report.photoJointIds) report else report.copy(photoJointIds = links)
+    }
+
     fun fresh(folder: Inspection, companyName: String = ""): VtReport = VtReport(
         folderId=folder.id,
         number=folder.ot,
