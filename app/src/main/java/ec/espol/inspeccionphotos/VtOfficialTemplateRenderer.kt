@@ -297,8 +297,8 @@ internal object VtOfficialTemplateRenderer {
                 // El Excel posee dos escalas de impresión ligeramente
                 // distintas: corregir solo la fuente para no deformar letras.
                 textScaleX = (scaleY / scaleX).coerceIn(.75f, 1.33f)
-                typeface = if (style.getInt(1) == 1) Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                           else Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif",
+                    if (style.getInt(1) == 1) Typeface.BOLD else Typeface.NORMAL)
                 val hex = style.getString(5)
                 color = runCatching { Color.parseColor("#" + hex) }.getOrDefault(Color.BLACK)
             }
@@ -306,7 +306,7 @@ internal object VtOfficialTemplateRenderer {
             val y1 = ys[row]; val y2 = ys[hrow]
             val maxWidth = (x2 - x1 - 5f).coerceAtLeast(2f)
             if (font.measureText(text) > maxWidth && !text.contains('\n')) {
-                font.textSize *= (maxWidth / font.measureText(text)).coerceIn(.43f, 1f)
+                font.textSize *= (maxWidth / font.measureText(text)).coerceIn(.82f, 1f)
             }
             val align = style.getString(2)
             font.textAlign = when (align) {
@@ -337,6 +337,10 @@ internal object VtOfficialTemplateRenderer {
                 canvas.drawText(line, xpos, base + n * lineHeight, font)
             }
             canvas.restoreToCount(saveText)
+        }
+
+        if(templatePage==1 && !headerOnly) {
+            VtWeldSymbols.drawPdf(canvas,xs,ys,scaleY)
         }
 
         val images = page.getJSONArray("img")
