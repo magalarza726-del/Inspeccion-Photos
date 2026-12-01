@@ -165,6 +165,7 @@ fun VtReportEditorScreen(
                                             officialCells=report.officialCells+d.officialCells,
                                             photoColumns=d.photoColumns,photoRows=d.photoRows,
                                             showPhotoNames=d.showPhotoNames,
+                                            showPhotoPageFrame=d.showPhotoPageFrame,
                                             showInspectionDetail=d.showInspectionDetail,
                                             leftLogoId=d.leftLogoId,rightLogoId=d.rightLogoId
                                         )
@@ -387,6 +388,17 @@ fun VtReportEditorScreen(
                                 })
                                 Text("Mostrar nombres de las fotografías en PDF y Excel",
                                     color=palette.text,fontSize=12.sp)
+                            }
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                Checkbox(checked=report.showPhotoPageFrame,onCheckedChange={enabled ->
+                                    update { it.copy(showPhotoPageFrame=enabled) }
+                                })
+                                Column(Modifier.weight(1f)) {
+                                    Text("Mostrar marco general de las fotografías",
+                                        color=palette.text,fontSize=12.sp)
+                                    Text("Los marcos individuales de cada foto siempre se mantienen.",
+                                        color=palette.muted,fontSize=11.sp)
+                                }
                             }
                             Spacer(Modifier.height(6.dp))
                             Text("Logos del encabezado",color=palette.text,fontWeight=FontWeight.Bold)

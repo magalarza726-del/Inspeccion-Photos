@@ -113,6 +113,7 @@ object VtExcelExporter {
             } finally { bitmap.recycle() }
         }.getOrNull()
         val pictures=mutableListOf<Picture>()
+        val frames=mutableListOf<VtFrameBox>()
         var leftLogoMedia:File?=null
         var rightLogoMedia:File?=null
         val rowMap=sortedMapOf<Int,MutableMap<Int,String>>()
@@ -309,6 +310,10 @@ object VtExcelExporter {
             val columns=VtPhotoLayout.columns(report)
             val rows=VtPhotoLayout.rows(report)
             val slotRows=42/rows
+            if(report.showPhotoPageFrame && photosOnPage.isNotEmpty()) {
+                // Un marco exterior alrededor de toda la cuadrícula de la página.
+                frames.add(VtFrameBox(2,0,start+19,15,start+64,true))
+            }
             photosOnPage.forEachIndexed { i,photo ->
                 val col=i%columns
                 val row=i/columns
@@ -318,6 +323,8 @@ object VtExcelExporter {
                 val imageTop=if(report.showPhotoNames)top+1 else top
                 val imageEnd=top+slotRows-3
                 val captionRow=top+slotRows-2
+                // Marco individual independiente del marco general opcional.
+                frames.add(VtFrameBox(2,left-1,imageTop-1,right,imageEnd,false))
                 if(report.showPhotoNames) {
                     set(top,left,photo.photo.name,2)
                     merge(left,top,right,top)
@@ -479,6 +486,9 @@ object VtExcelExporter {
                 }
                 if(sheet==1) drawing.append(VtWeldSymbols.drawingXml(
                     if(report.showInspectionDetail)0 else 14))
+                frames.filter { it.sheet==sheet }.forEachIndexed { i,frame ->
+                    drawing.append(VtPhotoFrameXml.shape(frame,500000+i))
+                }
                 drawing.append("</xdr:wsDr>")
                 write(zip,"xl/drawings/drawing$sheet.xml",drawing.toString())
                 val rels=buildString {

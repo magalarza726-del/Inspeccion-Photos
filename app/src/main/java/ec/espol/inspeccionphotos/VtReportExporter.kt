@@ -24,6 +24,8 @@ object VtReportExporter {
     private val border=Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color=Color.BLACK;style=Paint.Style.STROKE;strokeWidth=.65f
     }
+    private val individualPhotoFrame=Paint(border).apply { strokeWidth=.7f }
+    private val groupPhotoFrame=Paint(border).apply { strokeWidth=1.3f }
     private val grid=Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color=Color.rgb(232,232,232);strokeWidth=.35f
     }
@@ -83,6 +85,8 @@ object VtReportExporter {
                 }finally{bmp.recycle()}
             }
         }
+        // Marco individual ajustado al área de imagen; deja las leyendas fuera.
+        c.drawRect(x+2f,top-2f,x+w-2f,top+height+2f,individualPhotoFrame)
         if(line1.isNotBlank())label(c,line1,x+3f,y+11f,w-6f)
         if(observation.isNotBlank())label(c,observation,x+3f,y+h-7f,w-6f)
     }
@@ -127,6 +131,9 @@ object VtReportExporter {
         val gapY=8f
         val width=((right-left)-gapX*(columns-1))/columns
         val height=((bottom-top)-gapY*(rows-1))/rows
+        if(report.showPhotoPageFrame && items.isNotEmpty()) {
+            c.drawRect(left-7f,top-7f,right+7f,bottom+7f,groupPhotoFrame)
+        }
         items.forEachIndexed { i,e ->
             val col=i%columns
             val row=i/columns

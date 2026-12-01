@@ -73,6 +73,8 @@ data class VtReport(
     val photoColumns: Int = 2,
     val photoRows: Int = 3,
     val showPhotoNames: Boolean = true,
+    /** Marco exterior que agrupa todas las fotografías de cada página. */
+    val showPhotoPageFrame: Boolean = true,
     /** Mostrar la tabla de Detalle de Inspección. Oculta por defecto. */
     val showInspectionDetail: Boolean = false,
     /** Identificadores locales de la biblioteca de logos; vacío = logos originales. */
@@ -175,6 +177,7 @@ class VtReportStore(context: Context) {
         put("photoColumns", r.photoColumns.coerceIn(2,4))
         put("photoRows", r.photoRows.coerceIn(2,4))
         put("showPhotoNames", r.showPhotoNames)
+        put("showPhotoPageFrame", r.showPhotoPageFrame)
         put("showInspectionDetail", r.showInspectionDetail)
         put("leftLogoId", r.leftLogoId)
         put("rightLogoId", r.rightLogoId)
@@ -212,6 +215,7 @@ class VtReportStore(context: Context) {
             photoColumns=j.optInt("photoColumns",2).coerceIn(2,4),
             photoRows=j.optInt("photoRows",3).coerceIn(2,4),
             showPhotoNames=j.optBoolean("showPhotoNames",true),
+            showPhotoPageFrame=j.optBoolean("showPhotoPageFrame",true),
             showInspectionDetail=j.optBoolean("showInspectionDetail",false),
             leftLogoId=j.optString("leftLogoId"),
             rightLogoId=j.optString("rightLogoId"),
