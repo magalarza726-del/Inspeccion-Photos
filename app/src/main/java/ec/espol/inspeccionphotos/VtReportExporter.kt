@@ -55,9 +55,14 @@ object VtReportExporter {
         val overflowRows = if (overflowJoints.isEmpty()) 0 else
             ceil(overflowJoints.size / 20.0).toInt()
         val photoPages = if (photos.isEmpty()) 0 else ceil(photos.size / 4.0).toInt()
+        // El espacio original de una celda o pie de foto puede ser demasiado
+        // pequeño; preservar siempre el texto COMPLETO en el anexo.
         val allObservations = buildList {
+            if (report.generalNotes.isNotBlank()) {
+                add("OBSERVACIÓN GENERAL: ${report.generalNotes}")
+            }
             report.joints.forEach {
-                if (it.observations.length > 80) add("${it.number}: ${it.observations}")
+                if (it.observations.isNotBlank()) add("${it.number}: ${it.observations}")
             }
             photos.forEach {
                 if (it.photo.observation.isNotBlank()) {
