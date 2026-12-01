@@ -69,6 +69,12 @@ data class VtReport(
      * Nunca se escriben dentro de celdas nuevas ni se altera la plantilla.
      */
     val officialCells: Map<String, String> = emptyMap(),
+    /** Cuadrícula fotográfica configurable, solo anexo (2 a 4 por eje). */
+    val photoColumns: Int = 2,
+    val photoRows: Int = 3,
+    /** Identificadores locales de la biblioteca de logos; vacío = logos originales. */
+    val leftLogoId: String = "",
+    val rightLogoId: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -163,6 +169,10 @@ class VtReportStore(context: Context) {
         put("joints",JSONArray(r.joints.map(::jointToJson)))
         put("photoJointIds",JSONObject(r.photoJointIds))
         put("officialCells", JSONObject(r.officialCells))
+        put("photoColumns", r.photoColumns.coerceIn(2,4))
+        put("photoRows", r.photoRows.coerceIn(2,4))
+        put("leftLogoId", r.leftLogoId)
+        put("rightLogoId", r.rightLogoId)
     }
     private fun fromJson(j:JSONObject) : VtReport {
         val a=j.optJSONArray("joints")?:JSONArray()
@@ -194,6 +204,10 @@ class VtReportStore(context: Context) {
             officialCells=j.optJSONObject("officialCells")?.let { cellMap ->
                 cellMap.keys().asSequence().associateWith { cellMap.optString(it) }
             }.orEmpty(),
+            photoColumns=j.optInt("photoColumns",2).coerceIn(2,4),
+            photoRows=j.optInt("photoRows",3).coerceIn(2,4),
+            leftLogoId=j.optString("leftLogoId"),
+            rightLogoId=j.optString("rightLogoId"),
             updatedAt=j.optLong("updatedAt")
         )
     }

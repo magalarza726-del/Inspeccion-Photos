@@ -13,7 +13,7 @@ import kotlin.math.ceil
 import kotlin.math.min
 
 /** Informe VT: formato Excel oficial fijo en las dos primeras páginas.
- * Anexo fotográfico de 2+3 imágenes y última página de observaciones/firmas.
+ * Anexo fotográfico configurable con última página de observaciones/firmas.
  * Fotos originales a resolución acotada para no agotar RAM del teléfono.
  */
 object VtReportExporter {
@@ -108,38 +108,26 @@ object VtReportExporter {
         }
         return lines
     }
+    /** Una sola geometría de celdas para cualquier combinación 2..4 × 2..4.
+     * Cada foto se centra sin recortar ni deformar su proporción original.
+     * La última página reserva siempre observaciones y firmas.
+     */
     private fun photoLayout(c:Canvas,items:List<VtEvidence>,report:VtReport,closing:Boolean) {
-        grid(c,294f,if(closing)493f else 808f)
-        val count=items.size
-        if(closing){
-            if(count<=3) {
-                val width=171f
-                val gap=13f
-                val total=count*width+(count-1).coerceAtLeast(0)*gap
-                val start=(W-total)/2f
-                items.forEachIndexed{ i,e -> image(c,e,report,start+i*(width+gap),307f,width,173f,i)}
-            }else{
-                // Última página excepcional con 4 fotos: dos filas compactas.
-                items.forEachIndexed { i,e ->
-                    image(c,e,report,61f+(i%2)*260f,301f+(i/2)*92f,208f,91f,i)
-                }
-            }
-            return
-        }
-        // Páginas normales de recolección: DOS arriba y TRES abajo.
-        val upper=items.take(2)
-        val lower=items.drop(2)
-        val upW=194f
-        val upGap=45f
-        val upX=(W-(upW*2+upGap))/2f
-        upper.forEachIndexed { i,e ->
-            image(c,e,report,upX+i*(upW+upGap),313f,upW,196f,i)
-        }
-        val lowW=167f
-        val lowGap=20f
-        val lowX=(W-(3*lowW+2*lowGap))/2f
-        lower.forEachIndexed { i,e ->
-            image(c,e,report,lowX+i*(lowW+lowGap),555f,lowW,210f,i+2)
+        val columns = report.photoColumns.coerceIn(2,4)
+        val rows = if (closing) 1 else report.photoRows.coerceIn(2,4)
+        val top = if (closing) 300f else 302f
+        val bottom = if (closing) 482f else 801f
+        val left = L + 11f
+        val right = R - 11f
+        val gapX = 9f
+        val gapY = if (closing) 0f else 8f
+        val width = ((right-left)-gapX*(columns-1))/columns
+        val height = ((bottom-top)-gapY*(rows-1))/rows
+        items.take(columns*rows).forEachIndexed { i,e ->
+            val col=i%columns
+            val row=i/columns
+            image(c,e,report,left+col*(width+gapX),
+                top+row*(height+gapY),width,height,i)
         }
     }
     private fun notesAndSignatures(c:Canvas,r:VtReport,notes:List<String>) {
@@ -171,17 +159,10 @@ object VtReportExporter {
     fun createPdf(context:Context,folder:Inspection,report:VtReport,
         companyName:String="",logoPath:String="",maxPreviewPages:Int?=null):File {
         val photos=VtEvidenceCollector.collect(folder)
-        val closingCount=if(photos.size<=4)photos.size else 3
-        val openPhotos=photos.dropLast(closingCount)
-        val separatePages=if(openPhotos.isEmpty())0 else ceil(openPhotos.size/5.0).toInt()
-        val chunks=if(separatePages==0)emptyList() else buildList {
-            var from=0
-            repeat(separatePages){i->
-                val size=openPhotos.size/separatePages+
-                    if(i<openPhotos.size%separatePages)1 else 0
-                add(openPhotos.subList(from,from+size));from+=size
-            }
-        }
+        // Misma paginación que la exportación Excel; sin 2+3 fijo.
+        val photoGroups = VtPhotoLayout.groups(photos, report)
+        val chunks = photoGroups.dropLast(1)
+        val closingPhotos = photoGroups.lastOrNull().orEmpty()
         val evidenceNotes=buildList {
             if(report.generalNotes.isNotBlank())addAll(wrap(report.generalNotes,104))
             report.joints.filter{it.observations.isNotBlank()}.forEach {
@@ -259,7 +240,7 @@ object VtReportExporter {
                 val last=next();val c=last.canvas
                 header(context,c,report,n,total,
                     "REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA")
-                photoLayout(c,photos.takeLast(closingCount),report,true)
+                photoLayout(c,closingPhotos,report,true)
                 notesAndSignatures(c,report,closeNotes)
                 doc.finishPage(last)
             }catch(_:PreviewEnd) {

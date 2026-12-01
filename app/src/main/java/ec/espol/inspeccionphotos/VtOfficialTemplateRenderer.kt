@@ -35,6 +35,7 @@ internal object VtOfficialTemplateRenderer {
         color = Color.BLACK
         style = Paint.Style.STROKE
         strokeWidth = .65f
+        strokeCap = Paint.Cap.SQUARE
     }
 
     private fun layout(context: Context): JSONObject {
@@ -311,10 +312,30 @@ internal object VtOfficialTemplateRenderer {
                 4 -> android.graphics.Rect(205,0,405,95) // ACEROGGAL
                 else -> continue
             }
-            canvas.drawBitmap(atlas, source, RectF(x, y,
+            val bounds = RectF(x, y,
                 x + a.getDouble(3).toFloat(),
-                min(y + a.getDouble(4).toFloat(), maxY)),
-                Paint(Paint.FILTER_BITMAP_FLAG))
+                min(y + a.getDouble(4).toFloat(), maxY))
+            // Los logos del formulario son reemplazables, pero las imágenes
+            // técnicas del esquema permanecen intactas. CONTAIN evita distorsión.
+            val customId = when (id) {
+                1 -> report.rightLogoId
+                4 -> report.leftLogoId
+                else -> ""
+            }
+            val selected = VtLogoLibrary.resolve(context, customId)
+            val custom = selected?.let { BitmapFactory.decodeFile(it.absolutePath) }
+            if (custom != null) {
+                try {
+                    val ratio = min(bounds.width() / custom.width, bounds.height() / custom.height)
+                    val width = custom.width * ratio
+                    val height = custom.height * ratio
+                    val centered = RectF(bounds.centerX()-width/2f,bounds.centerY()-height/2f,
+                        bounds.centerX()+width/2f,bounds.centerY()+height/2f)
+                    canvas.drawBitmap(custom, null, centered, Paint(Paint.FILTER_BITMAP_FLAG))
+                } finally { custom.recycle() }
+            } else {
+                canvas.drawBitmap(atlas, source, bounds, Paint(Paint.FILTER_BITMAP_FLAG))
+            }
         }
         atlas.recycle()
         canvas.restoreToCount(restore)
