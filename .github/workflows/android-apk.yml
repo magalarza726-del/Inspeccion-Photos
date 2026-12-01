@@ -97,6 +97,29 @@ jobs:
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Verificar fidelidad de plantilla VT oficial
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,base64,gzip
+          folder=Path("app/src/main/assets/vt_official")
+          payload=base64.b64decode((folder/"layout.b64").read_text().strip(),validate=True)
+          spec=json.loads(gzip.decompress(payload))
+          assert spec["v"]==1 and len(spec["cols"])==36
+          assert len(spec["pages"])==2
+          assert spec["pages"][0]["start"]==1 and spec["pages"][1]["start"]==69
+          first={c[0]:c[6] for c in spec["pages"][0]["cells"]}
+          second={c[0]:c[6] for c in spec["pages"][1]["cells"]}
+          for ref in ("A10","A11","A12","A13","A20","A37","A46","A47","AF47"):
+              assert ref in first, ref
+          for ref in ("I69","A78","A88","A106","A118","AC119"):
+              assert ref in second, ref
+          atlas=(folder/"atlas.jpg").read_bytes()
+          assert atlas[:3]==b"\\xff\\xd8\\xff" and atlas[-2:]==b"\\xff\\xd9"
+          print("Plantilla oficial VT: 2 páginas, 36 columnas, encabezados y atlas JPG válidos.")
+          PY
+
       - name: Compilar APK de pruebas
         shell: bash
         run: |
