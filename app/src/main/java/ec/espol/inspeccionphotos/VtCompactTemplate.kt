@@ -1,0 +1,182 @@
+package ec.espol.inspeccionphotos
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Segunda página VT:
+ * - con Detalle: plantilla original íntegra
+ * - sin Detalle (predeterminado): esquema ampliado y centrado, Denominación
+ *   en todo el ancho, Nomenclatura debajo y leyenda inferior cerrada.
+ *
+ * La geometría se calcula una sola vez y la comparten el PDF y el Excel.
+ * Las claves originales de las celdas se preservan en el índice 7 como
+ * referencia de datos, mientras la referencia A1 se actualiza de posición.
+ */
+internal object VtCompactTemplate {
+    private var compact:JSONObject?=null
+    private var expanded:JSONObject?=null
+
+    @Synchronized
+    fun forReport(source:JSONObject,showDetail:Boolean):JSONObject {
+        if(showDetail) {
+            expanded?.let { return it }
+        } else {
+            compact?.let { return it }
+        }
+        val copy=JSONObject(source.toString())
+        val page=copy.getJSONArray("pages").getJSONObject(1)
+        val sizes=page.getJSONArray("rows")
+        val widths=copy.getJSONArray("cols")
+        fun offsets(a:JSONArray):FloatArray {
+            val out=FloatArray(a.length()+1)
+            for(i in 0 until a.length())out[i+1]=out[i]+a.getDouble(i).toFloat()
+            return out
+        }
+        val x=offsets(widths)
+        val y=offsets(sizes)
+        val full=x.last()
+        val legendEnd=y.last()
+        fun line(h:Boolean,axis:Float,from:Float,to:Float,weight:Int=2)=
+            JSONArray().put(if(h)"h" else "v").put(axis.toDouble())
+                .put(from.toDouble()).put(to.toDouble()).put(weight)
+        fun pos(row:Int)=y[(row-69).coerceIn(0,y.lastIndex)]
+        val borderBottom=line(true,legendEnd,0f,full,3)
+        if(showDetail) {
+            page.getJSONArray("lines").put(borderBottom)
+            return copy.also { expanded=it }
+        }
+
+        val sourceCells=page.getJSONArray("cells")
+        val byReference=mutableMapOf<String,JSONArray>()
+        for(i in 0 until sourceCells.length()){
+            val a=sourceCells.getJSONArray(i)
+            byReference[a.getString(0)]=a
+        }
+        val resultCells=JSONArray()
+        fun excelCol(c:Int):String {
+            var v=c
+            var s=""
+            while(v>0){v--;s=('A'+v%26)+s;v/=26}
+            return s
+        }
+        fun sourceCell(ref:String,col:Int,row:Int,w:Int,h:Int=1,
+                       text:String?=null,bind:Boolean=true,styleRef:String=ref) {
+            val style=byReference[styleRef]?.getInt(5) ?:0
+            val original=byReference[ref]
+            val label=text ?: original?.getString(6) ?: ""
+            resultCells.put(JSONArray()
+                .put("${excelCol(col)}$row")
+                .put(col).put(row).put(w).put(h)
+                .put(style).put(label).put(if(bind)ref else ""))
+        }
+        for(i in 0 until sourceCells.length()){
+            val a=sourceCells.getJSONArray(i)
+            val row=a.getInt(2)
+            if(row<=87 || row>=136)resultCells.put(JSONArray(a.toString()))
+        }
+
+        // Esquema de la junta: dos imágenes en espacios iguales, sin denominación lateral.
+        sourceCell("A88",1,88,36,1)
+        // Tabla Denominación bajo el esquema, ocupando las 36 columnas.
+        sourceCell("Z90",1,109,36,1,"DENOMINACIÓN",false,"A106")
+        sourceCell("Z92",1,110,36,2)
+        sourceCell("Z94",1,112,18)
+        sourceCell("AE94",19,112,18)
+        sourceCell("Z96",1,113,18)
+        sourceCell("AE96",19,113,18)
+        sourceCell("Z97",1,114,18)
+        sourceCell("Z98",1,115,18)
+        sourceCell("AE98",19,115,18)
+        sourceCell("Z99",1,116,18)
+        sourceCell("Z100",1,117,18)
+        sourceCell("AE100",19,117,18)
+        sourceCell("Z102",1,118,18,2)
+        sourceCell("AE102",19,118,18)
+        sourceCell("AE103",19,119,18)
+
+        // Mantener exactamente las entradas y símbolos de Nomenclatura:
+        // trasladar 14 filas hacia abajo, después de Denominación.
+        sourceCell("A106",1,120,36)
+        for(i in 0 until sourceCells.length()){
+            val a=sourceCells.getJSONArray(i)
+            val oldRow=a.getInt(2)
+            if(oldRow !in 107..115)continue
+            val col=a.getInt(1)
+            val target=oldRow+14
+            val ref=a.getString(0)
+            sourceCell(ref,col,target,a.getInt(3),a.getInt(4))
+        }
+        page.put("cells",resultCells)
+
+        // Usar solo los bordes originales del encabezado. El resto se
+        // reconstruye con los límites de las nuevas secciones.
+        val oldLines=page.getJSONArray("lines")
+        val borders=JSONArray()
+        val headerEnd=pos(88)
+        for(i in 0 until oldLines.length()){
+            val seg=oldLines.getJSONArray(i)
+            val horizontal=seg.getString(0)=="h"
+            val fixed=seg.getDouble(1).toFloat()
+            val from=seg.getDouble(2).toFloat()
+            val to=seg.getDouble(3).toFloat()
+            if(horizontal) {
+                if(fixed<=headerEnd+.04f)borders.put(JSONArray(seg.toString()))
+            } else if(from<headerEnd-.04f){
+                borders.put(line(false,fixed,from,minOf(to,headerEnd),seg.getInt(4)))
+            }
+        }
+        fun h(row:Int,weight:Int=2){borders.put(line(true,pos(row),0f,full,weight))}
+        fun v(column:Int,start:Int,end:Int,weight:Int=2){
+            borders.put(line(false,x[column],pos(start),pos(end),weight))
+        }
+        // Marco de esquema + denominación.
+        h(88,3);h(89,3);h(109,3);h(110,3)
+        h(112);h(113);h(117);h(118);h(120,3)
+        v(0,88,139,3);v(36,88,139,3)
+        v(18,112,120,2)
+        // Nomenclatura: mismo ancho total, tres columnas estructurales.
+        h(121,3);h(136,3)
+        v(8,121,136);v(15,121,136)
+        // La leyenda de defectos debe cerrar también por debajo.
+        h(139,3)
+        page.put("lines",borders)
+
+        val originalFills=page.getJSONArray("fills")
+        val fills=JSONArray()
+        for(i in 0 until originalFills.length()){
+            val a=originalFills.getJSONArray(i)
+            if(a.getInt(1)<=19)fills.put(JSONArray(a.toString()))
+        }
+        page.put("fills",fills)
+
+        // Acotar el incremento del 50 % únicamente cuando fuera necesario
+        // para no deformar las figuras ni invadir Denominación.
+        val sourceImages=page.getJSONArray("img")
+        val images=JSONArray()
+        val gap=full*.10f
+        val slotW=(full-gap)/2f
+        val availableH=pos(109)-pos(89)
+        for(i in 0 until sourceImages.length()) {
+            val img=sourceImages.getJSONArray(i)
+            val id=img.getInt(0)
+            if(id!=2 && id!=3){
+                images.put(JSONArray(img.toString()))
+                continue
+            }
+            val originalW=img.getDouble(3).toFloat()
+            val originalH=img.getDouble(4).toFloat()
+            val factor=minOf(1.5f,slotW*.95f/originalW,
+                availableH*.94f/originalH)
+            val w=originalW*factor
+            val height=originalH*factor
+            val cx=if(id==2)slotW/2f else full-slotW/2f
+            val cy=(pos(89)+pos(109))/2f
+            images.put(JSONArray().put(id)
+                .put((cx-w/2f).toDouble()).put((cy-height/2f).toDouble())
+                .put(w.toDouble()).put(height.toDouble()))
+        }
+        page.put("img",images)
+        return copy.also { compact=it }
+    }
+}
