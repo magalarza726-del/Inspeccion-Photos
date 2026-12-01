@@ -83,11 +83,43 @@ object VtExcelExporter {
             staged.add(temp)
             return temp
         }
+        /** Embebe la imagen con márgenes blancos calculados para el marco Excel.
+         * Así nunca se estira ni recorta la fotografía en el archivo XLSX.
+         */
+        fun stageContained(source:File,slotCols:Int,slotRows:Int):File? = runCatching {
+            val bitmap=ImageOrientationUtils.decodeOrientedBitmap(source,1000)
+                ?: return@runCatching null
+            try {
+                // Con columnas Excel de 6.4 caracteres y altura de fila de 11.5 pt.
+                val ratio=(slotCols.coerceAtLeast(1)*46f)/
+                    (slotRows.coerceAtLeast(1)*15.3f)
+                val width=760
+                val height=(width/ratio).toInt().coerceIn(90,1400)
+                val sheet=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas=android.graphics.Canvas(sheet)
+                    canvas.drawColor(android.graphics.Color.WHITE)
+                    val scale=minOf(width.toFloat()/bitmap.width,
+                        height.toFloat()/bitmap.height)
+                    val bw=bitmap.width*scale
+                    val bh=bitmap.height*scale
+                    canvas.drawBitmap(bitmap,null,android.graphics.RectF(
+                        (width-bw)/2f,(height-bh)/2f,(width+bw)/2f,(height+bh)/2f
+                    ),android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                    val out=ByteArrayOutputStream()
+                    check(sheet.compress(Bitmap.CompressFormat.JPEG,88,out))
+                    stage(out.toByteArray())
+                } finally { sheet.recycle() }
+            } finally { bitmap.recycle() }
+        }.getOrNull()
         val pictures=mutableListOf<Picture>()
+        var leftLogoMedia:File?=null
+        var rightLogoMedia:File?=null
         val rowMap=sortedMapOf<Int,MutableList<String>>()
         val heights=mutableMapOf<Int,Float>()
         val merges=mutableListOf<String>()
-        val total=2+(photoEvidence.size+4)/5+1
+        val groups=VtPhotoLayout.groups(photoEvidence,report)
+        val total=2+groups.size
 
         for(p in 0 until pages.length()) {
             val page=pages.getJSONObject(p)
@@ -125,16 +157,28 @@ object VtExcelExporter {
                             4->Rect(205,0,405,95)
                             else->continue
                         }
-                        val bmp=Bitmap.createBitmap(atlas,source.left,source.top,source.width(),source.height())
+                        val selectedId=when(img.getInt(0)){
+                            1->report.rightLogoId
+                            4->report.leftLogoId
+                            else->""
+                        }
+                        val selected=VtLogoLibrary.resolve(context,selectedId)?.let {
+                            BitmapFactory.decodeFile(it.absolutePath)
+                        }
+                        val bmp=selected ?: Bitmap.createBitmap(atlas,
+                            source.left,source.top,source.width(),source.height())
                         val buffer=ByteArrayOutputStream()
                         bmp.compress(Bitmap.CompressFormat.JPEG,88,buffer)
                         bmp.recycle()
+                        val media=stage(buffer.toByteArray())
+                        if(img.getInt(0)==1)rightLogoMedia=media
+                        if(img.getInt(0)==4)leftLogoMedia=media
                         val x=img.getDouble(1).toFloat()
                         val y=img.getDouble(2).toFloat()
                         val x2=x+img.getDouble(3).toFloat()
                         val y2=y+img.getDouble(4).toFloat()
                         pictures.add(Picture(1,indexAt(xx,x),first-1+indexAt(yy,y),
-                            indexAt(xx,x2)+1,first-1+indexAt(yy,y2)+1,stage(buffer.toByteArray()),
+                            indexAt(xx,x2)+1,first-1+indexAt(yy,y2)+1,media,
                             "Imagen original del informe VT"))
                     }
                 }finally{atlas.recycle()}
@@ -170,33 +214,18 @@ object VtExcelExporter {
         fun merge(c1:Int,r1:Int,c2:Int,r2:Int){
             photoMerges.add("${colName(c1)}$r1:${colName(c2)}$r2")
         }
-        // Páginas normales: dos fotos en la franja superior y tres abajo.
-        // Última página: fotografías restantes arriba, seguidas de
-        // OBSERVACIONES e INSPECCIONADO/REVISADO/APROBADO tal como el Excel.
-        val closingCount=if(photoEvidence.size<=4)photoEvidence.size else 3
-        val normal=photoEvidence.dropLast(closingCount)
-        val normalPageCount=if(normal.isEmpty())0 else (normal.size+4)/5
-        val normalGroups=if(normalPageCount==0)emptyList() else buildList {
-            var cursor=0
-            repeat(normalPageCount){i->
-                val size=normal.size/normalPageCount+
-                    if(i<normal.size%normalPageCount)1 else 0
-                add(normal.subList(cursor,cursor+size))
-                cursor+=size
-            }
-        }
-        val groups=normalGroups+listOf(photoEvidence.takeLast(closingCount))
+        // Mismo orden y número de fotos por página que el PDF.
         groups.forEachIndexed { pageIndex, photosOnPage ->
             val isClosing=pageIndex==groups.lastIndex
-            val start=pageIndex*64+1
+            val start=pageIndex*68+1
             // Encabezado repetido de la hoja oficial, con sus dos logotipos.
-            val aceroggal=pictures.getOrNull(1)
-            val acciona=pictures.getOrNull(0)
-            aceroggal?.let {
-                pictures.add(Picture(2,0,start-1,3,start+5,it.source,"ACEROGGAL"))
+            leftLogoMedia?.let { media ->
+                pictures.add(Picture(2,0,start-1,3,start+5,
+                    stageContained(media,3,6)?:media,"Logo izquierdo"))
             }
-            acciona?.let {
-                pictures.add(Picture(2,12,start-1,15,start+5,it.source,"ACCIONA"))
+            rightLogoMedia?.let { media ->
+                pictures.add(Picture(2,12,start-1,15,start+5,
+                    stageContained(media,3,6)?:media,"Logo derecho"))
             }
             set(start,4,"INFORME DE INSPECCIÓN VISUAL DE SOLDADURA",4)
             merge(4,start,12,start+5)
@@ -214,7 +243,7 @@ object VtExcelExporter {
             }
             headerLine(7,"ELABORADO POR:",report.preparedBy,"INFORME No.:",report.number)
             headerLine(8,"FECHA:",report.reportDate,"REVISIÓN No.:",report.revision)
-            headerLine(9,"CLIENTE:",report.client,"PÁGINA No.:","${pageIndex+3}")
+            headerLine(9,"CLIENTE:",report.client,"PÁGINA No.:","${pageIndex+3} de $total")
             headerLine(10,"PROYECTO:",report.project)
             headerLine(11,"LUGAR DE ENSAYO:",report.testLocation)
             headerLine(12,"CONTRATISTA:",report.contractor,"FISCALIZADOR:",report.supervisor)
@@ -227,41 +256,37 @@ object VtExcelExporter {
             headerLine(15,"REFERENCIA:",report.reference)
             set(start+17,1,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA",4)
             merge(1,start+17,15,start+18)
+            val columns=VtPhotoLayout.columns(report)
+            val rows=if(isClosing)1 else VtPhotoLayout.rows(report)
+            val slotRows=if(isClosing)18 else 42/rows
             photosOnPage.forEachIndexed { i,photo ->
-                val top=if(isClosing) {
-                    if(photosOnPage.size<=3)start+21 else start+20+(i/2)*9
-                } else if(i<2)start+21 else start+41
-                val left=if(isClosing){
-                    if(photosOnPage.size<=3)1+i*5 else 2+(i%2)*7
-                }else if(i<2)2+i*8 else 1+(i-2)*5
-                val right=if(isClosing){
-                    if(photosOnPage.size<=3)left+3 else left+5
-                }else if(i<2)left+5 else left+3
-                val imageEnd=if(isClosing&&photosOnPage.size>3)top+7 else top+12
-                set(top-1,left,photo.photo.name,2)
-                merge(left,top-1,right,top-1)
+                val col=i%columns
+                val row=i/columns
+                val left=1+(col*15)/columns
+                val right=((col+1)*15)/columns
+                val top=start+21+row*slotRows
+                val imageTop=top+1
+                val imageEnd=top+slotRows-3
+                val captionRow=top+slotRows-2
+                set(top,left,photo.photo.name,2)
+                merge(left,top,right,top)
                 val joint=report.joints.firstOrNull { joint ->
                     joint.id==(report.photoJointIds[photo.key]?:report.photoJointIds[photo.path])
                 }
                 val caption=listOfNotNull(joint?.number,
                     photo.photo.observation.takeIf{it.isNotBlank()}).joinToString(" · ")
-                set(imageEnd+1,left,caption)
-                merge(left,imageEnd+1,right,imageEnd+1)
-                val stagedImage=runCatching {
-                    val bmp=ImageOrientationUtils.decodeOrientedBitmap(File(photo.path),950)
-                    if(bmp==null)null else {
-                        val b=ByteArrayOutputStream()
-                        try{bmp.compress(Bitmap.CompressFormat.JPEG,80,b)}
-                        finally{bmp.recycle()}
-                        stage(b.toByteArray())
-                    }
-                }.getOrNull()
-                if(stagedImage!=null) pictures.add(Picture(2,left-1,top-1,right,imageEnd,
-                    stagedImage,"Evidencia ${photo.photo.name}"))
+                set(captionRow,left,caption)
+                merge(left,captionRow,right,captionRow)
+                val stagedImage=stageContained(File(photo.path),right-left+1,
+                    imageEnd-imageTop+1)
+                if(stagedImage!=null) {
+                    pictures.add(Picture(2,left-1,imageTop-1,right,imageEnd,
+                        stagedImage,"Evidencia ${photo.photo.name}"))
+                }
             }
         }
-        val lastStart=(groups.size-1)*64+1
-        val endPageRow=lastStart+38
+        val lastStart=(groups.size-1)*68+1
+        val endPageRow=lastStart+41
         set(endPageRow,1,"OBSERVACIONES:",4)
         merge(1,endPageRow,15,endPageRow)
         val notes=buildList{
@@ -279,7 +304,7 @@ object VtExcelExporter {
                 set(obsRow,1,it);merge(1,obsRow,15,obsRow);obsRow++
             }
         }
-        val signRow=maxOf(obsRow+1,lastStart+51)
+        val signRow=maxOf(obsRow+1,lastStart+53)
         listOf("INSPECCIONADO POR:","REVISADO POR:","APROBADO POR:").forEachIndexed { k,v->
             val x=k*5+1;set(signRow,x,v,4);merge(x,signRow,x+4,signRow+1)
             val signer=when(k){0->report.inspectedBy;1->report.reviewedBy;else->report.approvedBy}
@@ -292,7 +317,9 @@ object VtExcelExporter {
         val sheet2=StringBuilder()
         sheet2.append("<worksheet xmlns=\"$NS\" xmlns:r=\"$REL\"><sheetViews><sheetView showGridLines=\"0\" workbookViewId=\"0\"/></sheetViews>")
         sheet2.append("<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\" max=\"15\" width=\"6.4\" customWidth=\"1\"/></cols><sheetData>")
-        for(row in 1..signRow+10)sheet2.append(joinRow(row,photoRows[row].orEmpty()))
+        for(row in 1..maxOf(groups.size*68,signRow+9)) {
+            sheet2.append(joinRow(row,photoRows[row].orEmpty(),11.5f))
+        }
         sheet2.append("</sheetData><mergeCells count=\"${photoMerges.size}\">")
         photoMerges.forEach{sheet2.append("<mergeCell ref=\"$it\"/>")}
         sheet2.append("</mergeCells><printOptions horizontalCentered=\"1\"/>")
@@ -301,7 +328,7 @@ object VtExcelExporter {
         if(groups.size>1) {
             sheet2.append("<rowBreaks count=\"${groups.size-1}\" manualBreakCount=\"${groups.size-1}\">")
             for(i in 1 until groups.size) {
-                sheet2.append("<brk id=\"${i*64}\" max=\"16383\" man=\"1\"/>")
+                sheet2.append("<brk id=\"${i*68}\" max=\"16383\" man=\"1\"/>")
             }
             sheet2.append("</rowBreaks>")
         }
