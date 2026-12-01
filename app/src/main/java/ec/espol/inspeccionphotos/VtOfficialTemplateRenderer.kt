@@ -309,7 +309,9 @@ internal object VtOfficialTemplateRenderer {
             val y1 = ys[row]; val y2 = ys[hrow]
             val maxWidth = (x2 - x1 - 5f).coerceAtLeast(2f)
             if (font.measureText(text) > maxWidth && !text.contains('\n')) {
-                font.textSize *= (maxWidth / font.measureText(text)).coerceIn(.82f, 1f)
+                // Los rótulos del Excel mantienen sus 8–11 pt originales.
+                // Solo reducir los valores variables que no caben en la celda.
+                font.textSize *= (maxWidth / font.measureText(text)).coerceIn(.67f, 1f)
             }
             val align = style.getString(2)
             font.textAlign = when (align) {
@@ -326,7 +328,12 @@ internal object VtOfficialTemplateRenderer {
             val lines = if (style.getInt(4) == 1 || text.contains('\n')) wrap(text, maxWidth, font)
                         else listOf(text)
             val maxLines = ((y2 - y1) / lineHeight).toInt().coerceAtLeast(1)
-            val show = lines.take(maxLines)
+            // Evitar que Canvas recorte palabras sin avisar. Si el contenido
+            // supera el tamaño real de una celda se representa con puntos
+            // suspensivos, sin invadir celdas o bordes adyacentes.
+            val show = VtOfficialTextFit.visible(lines,maxLines,maxWidth) {
+                line -> font.measureText(line)
+            }
             val center = (y1 + y2) * .5f
             val base = when (style.optString(3).lowercase()) {
                 "t", "top" -> y1+2.3f-font.ascent()
