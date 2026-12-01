@@ -28,7 +28,7 @@ object VtExcelExporter {
     private const val DRAW = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
     private const val A = "http://schemas.openxmlformats.org/drawingml/2006/main"
     private data class Picture(val sheet:Int,val col:Int,val row:Int,val endCol:Int,
-        val endRow:Int,val bytes:ByteArray,val description:String)
+        val endRow:Int,val source:File,val description:String)
     private fun esc(s:String):String = buildString {
         s.forEach { ch -> append(when(ch) {
             '&' -> "&amp;"; '<' -> "&lt;"; '>' -> "&gt;"; '"' -> "&quot;"
@@ -54,9 +54,9 @@ object VtExcelExporter {
         zip.write(s.toByteArray(Charsets.UTF_8))
         zip.closeEntry()
     }
-    private fun writeBytes(zip:ZipOutputStream,path:String,bytes:ByteArray) {
+    private fun writeImage(zip:ZipOutputStream,path:String,file:File) {
         zip.putNextEntry(ZipEntry(path))
-        zip.write(bytes)
+        file.inputStream().buffered().use { it.copyTo(zip,64*1024) }
         zip.closeEntry()
     }
     private fun cell(ref:String,value:String,style:Int=0):String {
@@ -73,6 +73,16 @@ object VtExcelExporter {
         val styles=src.getJSONArray("styles")
         val cols=src.getJSONArray("cols")
         val photoEvidence=VtEvidenceCollector.collect(folder)
+        // Las fotografías pueden ser miles: escribir cada JPEG en caché temporal,
+        // evitando conservar todas las imágenes comprimidas en la RAM del teléfono.
+        val staging=File(context.cacheDir,"vt_xlsx_media_${System.nanoTime()}").apply{mkdirs()}
+        val staged=mutableListOf<File>()
+        fun stage(bytes:ByteArray):File {
+            val temp=File(staging,"img_${staged.size+1}.jpg")
+            temp.writeBytes(bytes)
+            staged.add(temp)
+            return temp
+        }
         val pictures=mutableListOf<Picture>()
         val rowMap=sortedMapOf<Int,MutableList<String>>()
         val heights=mutableMapOf<Int,Float>()
@@ -124,7 +134,7 @@ object VtExcelExporter {
                         val x2=x+img.getDouble(3).toFloat()
                         val y2=y+img.getDouble(4).toFloat()
                         pictures.add(Picture(1,indexAt(xx,x),first-1+indexAt(yy,y),
-                            indexAt(xx,x2)+1,first-1+indexAt(yy,y2)+1,buffer.toByteArray(),
+                            indexAt(xx,x2)+1,first-1+indexAt(yy,y2)+1,stage(buffer.toByteArray()),
                             "Imagen original del informe VT"))
                     }
                 }finally{atlas.recycle()}
@@ -160,45 +170,64 @@ object VtExcelExporter {
         fun merge(c1:Int,r1:Int,c2:Int,r2:Int){
             photoMerges.add("${colName(c1)}$r1:${colName(c2)}$r2")
         }
-        var cursor=0
-        var pageNumber=0
-        val totalPhotoPages=if(photoEvidence.isEmpty())1 else (photoEvidence.size+4)/5
-        while(cursor<photoEvidence.size||pageNumber==0){
-            val start=pageNumber*44+1
+        // Páginas normales: dos fotos en la franja superior y tres abajo.
+        // Última página: fotografías restantes arriba, seguidas de
+        // OBSERVACIONES e INSPECCIONADO/REVISADO/APROBADO tal como el Excel.
+        val closingCount=if(photoEvidence.size<=4)photoEvidence.size else 3
+        val normal=photoEvidence.dropLast(closingCount)
+        val normalPageCount=if(normal.isEmpty())0 else (normal.size+4)/5
+        val normalGroups=if(normalPageCount==0)emptyList() else buildList {
+            var cursor=0
+            repeat(normalPageCount){i->
+                val size=normal.size/normalPageCount+
+                    if(i<normal.size%normalPageCount)1 else 0
+                add(normal.subList(cursor,cursor+size))
+                cursor+=size
+            }
+        }
+        val groups=normalGroups+listOf(photoEvidence.takeLast(closingCount))
+        groups.forEachIndexed { pageIndex, photosOnPage ->
+            val isClosing=pageIndex==groups.lastIndex
+            val start=pageIndex*44+1
             set(start,1,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA",4)
             merge(1,start,15,start+1)
-            val count=minOf(5,photoEvidence.size-cursor)
-            for(i in 0 until count){
-                val photo=photoEvidence[cursor+i]
-                val top=if(i<2) start+4 else start+22
-                val left=if(i<2) 2+i*8 else 1+(i-2)*5
-                val right=if(i<2) left+5 else left+3
+            photosOnPage.forEachIndexed { i,photo ->
+                val top=if(isClosing) {
+                    if(photosOnPage.size<=3) start+4 else start+3+(i/2)*9
+                } else if(i<2)start+4 else start+22
+                val left=if(isClosing){
+                    if(photosOnPage.size<=3)1+i*5 else 2+(i%2)*7
+                }else if(i<2)2+i*8 else 1+(i-2)*5
+                val right=if(isClosing){
+                    if(photosOnPage.size<=3)left+3 else left+5
+                }else if(i<2)left+5 else left+3
+                val imageEnd=if(isClosing&&photosOnPage.size>3)top+7 else top+12
                 set(top-1,left,photo.photo.name,2)
                 merge(left,top-1,right,top-1)
                 val joint=report.joints.firstOrNull { joint ->
-                    joint.id == (report.photoJointIds[photo.key]?:report.photoJointIds[photo.path])
+                    joint.id==(report.photoJointIds[photo.key]?:report.photoJointIds[photo.path])
                 }
                 val caption=listOfNotNull(joint?.number,photo.photo.observation.takeIf{it.isNotBlank()})
                     .joinToString(" · ")
-                set(top+14,left,caption)
-                merge(left,top+14,right,top+15)
-                val image=runCatching {
+                set(imageEnd+1,left,caption)
+                merge(left,imageEnd+1,right,imageEnd+1)
+                val stagedImage=runCatching {
                     val bmp=ImageOrientationUtils.decodeOrientedBitmap(File(photo.path),950)
-                    if(bmp==null) null else {
+                    if(bmp==null)null else {
                         val b=ByteArrayOutputStream()
-                        bmp.compress(Bitmap.CompressFormat.JPEG,80,b)
-                        bmp.recycle()
-                        b.toByteArray()
+                        try{bmp.compress(Bitmap.CompressFormat.JPEG,80,b)}
+                        finally{bmp.recycle()}
+                        stage(b.toByteArray())
                     }
                 }.getOrNull()
-                if(image!=null) pictures.add(Picture(2,left-1,top-1,right,top+12,
-                    image,"Evidencia ${photo.photo.name}"))
+                if(stagedImage!=null) pictures.add(Picture(2,left-1,top-1,right,imageEnd,
+                    stagedImage,"Evidencia ${photo.photo.name}"))
             }
-            cursor+=count
-            pageNumber++
         }
-        val endPageRow=pageNumber*44+1
-        set(endPageRow,1,"OBSERVACIONES:",4);merge(1,endPageRow,15,endPageRow)
+        val lastStart=(groups.size-1)*44+1
+        val endPageRow=lastStart+19
+        set(endPageRow,1,"OBSERVACIONES:",4)
+        merge(1,endPageRow,15,endPageRow)
         val notes=buildList{
             if(report.generalNotes.isNotBlank())add(report.generalNotes)
             report.joints.filter { it.observations.isNotBlank() }.forEach {
@@ -214,7 +243,7 @@ object VtExcelExporter {
                 set(obsRow,1,it);merge(1,obsRow,15,obsRow);obsRow++
             }
         }
-        val signRow=obsRow+2
+        val signRow=maxOf(obsRow+1,lastStart+31)
         listOf("INSPECCIONADO POR:","REVISADO POR:","APROBADO POR:").forEachIndexed { k,v->
             val x=k*5+1;set(signRow,x,v,4);merge(x,signRow,x+4,signRow+1)
             val signer=when(k){0->report.inspectedBy;1->report.reviewedBy;else->report.approvedBy}
@@ -258,6 +287,7 @@ object VtExcelExporter {
 
         val dir=File(context.cacheDir,"exports").apply{mkdirs()}
         val target=File(dir,"VT_${report.number.ifBlank{folder.name}.replace(Regex("[^A-Za-z0-9._-]"),"_").take(44)}_${System.currentTimeMillis()}.xlsx")
+        try {
         ZipOutputStream(FileOutputStream(target).buffered()).use { zip ->
             write(zip,"[Content_Types].xml",buildString {
                 append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
@@ -302,8 +332,11 @@ object VtExcelExporter {
                     append("</Relationships>")
                 }
                 write(zip,"xl/drawings/_rels/drawing$sheet.xml.rels",rels)
-                pics.forEachIndexed { i,pic -> writeBytes(zip,"xl/media/s${sheet}_p${i+1}.jpg",pic.bytes) }
+                pics.forEachIndexed { i,pic -> writeImage(zip,"xl/media/s${sheet}_p${i+1}.jpg",pic.source) }
             }
+        }
+        } finally {
+            staging.deleteRecursively()
         }
         return target
     }
