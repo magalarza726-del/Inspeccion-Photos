@@ -115,6 +115,19 @@ jobs:
               assert ref in first, ref
           for ref in ("I69","A78","A88","A106","A118","AC119"):
               assert ref in second, ref
+          # Etiquetas sin celda fusionada que el renderizador debe conservar
+          # completas, sin invadir las casillas contiguas.
+          for ref, expected in {
+              "T25":"Lupa de mano",
+              "T27":"Flexómetro"
+          }.items():
+              assert expected in first.get(ref,""), (ref,first.get(ref))
+          for ref, expected in {
+              "J109":"Soldadura de Filete",
+              "J111":"Soldadura de ranura en V",
+              "AA109":"Junta soldada en unión de Patines Sup."
+          }.items():
+              assert expected in second.get(ref,""), (ref,second.get(ref))
           atlas=(folder/"atlas.jpg").read_bytes()
           assert atlas[:3]==bytes([255,216,255]) and atlas[-2:]==bytes([255,217])
           print("Plantilla oficial VT: 2 páginas, 36 columnas, encabezados y atlas JPG válidos.")
