@@ -323,7 +323,9 @@ object VtExcelExporter {
                     drawing.append("<xdr:to><xdr:col>${pic.endCol}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${pic.endRow}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>")
                     drawing.append("<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"${i+1}\" name=\"Fotografía ${i+1}\" descr=\"${esc(pic.description)}\"/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>")
                     drawing.append("<xdr:blipFill><a:blip r:embed=\"rId${i+1}\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>")
-                    drawing.append("<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1\" cy=\"1\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>")
+                    val widthEmu=(pic.endCol-pic.col).coerceAtLeast(1)*450000L
+                    val heightEmu=(pic.endRow-pic.row).coerceAtLeast(1)*190500L
+                    drawing.append("<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"$widthEmu\" cy=\"$heightEmu\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>")
                 }
                 drawing.append("</xdr:wsDr>")
                 write(zip,"xl/drawings/drawing$sheet.xml",drawing.toString())

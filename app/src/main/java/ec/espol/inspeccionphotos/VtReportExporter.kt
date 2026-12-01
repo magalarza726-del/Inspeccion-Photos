@@ -45,8 +45,8 @@ object VtReportExporter {
         }
         var end=t.length
         while(end>0&&p.measureText(t.take(end))>width)end--
-        c.drawText(if(end==t.length)t else t.take(end.coerceAtLeast(0)-1.coerceAtMost(end))+"…",
-            x,y,p)
+        val visible=if(end==t.length)t else t.take((end-1).coerceAtLeast(0))+"…"
+        c.drawText(visible,x,y,p)
     }
     private fun grid(c:Canvas,fromY:Float,toY:Float) {
         var x=L
