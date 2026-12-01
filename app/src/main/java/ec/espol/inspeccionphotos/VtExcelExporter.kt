@@ -115,7 +115,7 @@ object VtExcelExporter {
         val pictures=mutableListOf<Picture>()
         var leftLogoMedia:File?=null
         var rightLogoMedia:File?=null
-        val rowMap=sortedMapOf<Int,MutableList<String>>()
+        val rowMap=sortedMapOf<Int,MutableMap<Int,String>>()
         val heights=mutableMapOf<Int,Float>()
         val merges=mutableListOf<String>()
         val groups=VtPhotoLayout.groups(photoEvidence,report)
@@ -126,6 +126,24 @@ object VtExcelExporter {
             val first=page.getInt("start")
             val rowHeights=page.getJSONArray("rows")
             for(i in 0 until rowHeights.length())heights[first+i]=rowHeights.getDouble(i).toFloat()
+            val sourceX=pxOffset(cols)
+            val sourceY=pxOffset(rowHeights)
+            data class Segment(val h:Boolean,val axis:Float,val lo:Float,val hi:Float)
+            val lines=page.getJSONArray("lines")
+            val segments=(0 until lines.length()).map { k ->
+                val a=lines.getJSONArray(k)
+                Segment(a.getString(0)=="h",a.getDouble(1).toFloat(),
+                    a.getDouble(2).toFloat(),a.getDouble(3).toFloat())
+            }
+            fun hasEdge(horizontal:Boolean,axis:Float,lo:Float,hi:Float):Boolean {
+                if(hi-lo<=.01f)return false
+                val covered=segments.filter { it.h==horizontal &&
+                    kotlin.math.abs(it.axis-axis)<.25f &&
+                    it.hi>lo+.05f && it.lo<hi-.05f }.fold(0f) { total,v ->
+                    total+(minOf(v.hi,hi)-maxOf(v.lo,lo)).coerceAtLeast(0f)
+                }
+                return covered>=(hi-lo)*.5f
+            }
             val cells=page.getJSONArray("cells")
             for(i in 0 until cells.length()) {
                 val row=cells.getJSONArray(i)
@@ -136,7 +154,31 @@ object VtExcelExporter {
                 val number=ref.dropWhile { it.isLetter() }.toInt()
                 val output=VtOfficialTemplateRenderer.value(ref,report,p+1,total)
                     ?:row.getString(6)
-                rowMap.getOrPut(number){mutableListOf()}.add(cell(ref,output,row.getInt(5)+1))
+                val r0=(number-first).coerceIn(0,sourceY.lastIndex-1)
+                val r1=(r0+spanRow).coerceAtMost(sourceY.lastIndex)
+                val c0=(startCol-1).coerceIn(0,sourceX.lastIndex-1)
+                val c1=(c0+spanCol).coerceAtMost(sourceX.lastIndex)
+                val top=hasEdge(true,sourceY[r0],sourceX[c0],sourceX[c1])
+                val bottom=hasEdge(true,sourceY[r1],sourceX[c0],sourceX[c1])
+                val left=hasEdge(false,sourceX[c0],sourceY[r0],sourceY[r1])
+                val right=hasEdge(false,sourceX[c1],sourceY[r0],sourceY[r1])
+                val fontIndex=row.getInt(5)
+                // Cada perímetro proviene de los trazos del archivo original.
+                // Las celdas fusionadas no deben inventar bordes interiores.
+                for(rr in number until number+spanRow) {
+                    for(cc in startCol until startCol+spanCol) {
+                        var mask=0
+                        if(cc==startCol&&left)mask=mask or 1
+                        if(cc==startCol+spanCol-1&&right)mask=mask or 2
+                        if(rr==number&&top)mask=mask or 4
+                        if(rr==number+spanRow-1&&bottom)mask=mask or 8
+                        if(mask==0&&(rr!=number||cc!=startCol))continue
+                        val data=if(rr==number&&cc==startCol)output else ""
+                        val format=styles.length()+2+fontIndex*16+mask
+                        rowMap.getOrPut(rr){mutableMapOf()}[cc]=
+                            cell(colName(cc)+"$rr",data,format)
+                    }
+                }
                 if(spanCol>1 || spanRow>1) {
                     val last=colName(startCol+spanCol-1)+"${number+spanRow-1}"
                     merges.add("$ref:$last")
@@ -187,14 +229,15 @@ object VtExcelExporter {
 
         val sheet1=StringBuilder()
         sheet1.append("<worksheet xmlns=\"$NS\" xmlns:r=\"$REL\">")
-        sheet1.append("<sheetViews><sheetView showGridLines=\"0\" workbookViewId=\"0\"/></sheetViews>")
+        sheet1.append("<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr><sheetViews><sheetView showGridLines=\"0\" workbookViewId=\"0\"/></sheetViews>")
         sheet1.append("<sheetFormatPr defaultRowHeight=\"15\"/><cols>")
         for(i in 0 until cols.length()){
             val width=(cols.getDouble(i)/6.8).coerceIn(2.4,15.0)
             sheet1.append("<col min=\"${i+1}\" max=\"${i+1}\" width=\"${"%.3f".format(java.util.Locale.US,width)}\" customWidth=\"1\"/>")
         }
         sheet1.append("</cols><sheetData>")
-        for(row in 1..138)sheet1.append(joinRow(row,rowMap[row].orEmpty(),heights[row]?:12f))
+        for(row in 1..138)sheet1.append(joinRow(row,
+            rowMap[row]?.toSortedMap()?.values?.toList().orEmpty(),heights[row]?:12f))
         sheet1.append("</sheetData>")
         if(merges.isNotEmpty()){
             sheet1.append("<mergeCells count=\"${merges.size}\">")
@@ -315,7 +358,7 @@ object VtExcelExporter {
             set(signRow+8,x,"Fecha: ${date.ifBlank{report.reportDate}}",0);merge(x,signRow+8,x+4,signRow+8)
         }
         val sheet2=StringBuilder()
-        sheet2.append("<worksheet xmlns=\"$NS\" xmlns:r=\"$REL\"><sheetViews><sheetView showGridLines=\"0\" workbookViewId=\"0\"/></sheetViews>")
+        sheet2.append("<worksheet xmlns=\"$NS\" xmlns:r=\"$REL\"><sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr><sheetViews><sheetView showGridLines=\"0\" workbookViewId=\"0\"/></sheetViews>")
         sheet2.append("<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\" max=\"15\" width=\"6.4\" customWidth=\"1\"/></cols><sheetData>")
         for(row in 1..maxOf(groups.size*68,signRow+9)) {
             sheet2.append(joinRow(row,photoRows[row].orEmpty(),11.5f))
@@ -344,10 +387,21 @@ object VtExcelExporter {
                 append("<name val=\"Arial\"/><color rgb=\"FF${st.getString(5)}\"/></font>")
             }
             append("</fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>")
-            append("<borders count=\"2\"><border><left/><right/><top/><bottom/><diagonal/></border>")
-            append("<border><left style=\"thin\"><color rgb=\"FF000000\"/></left><right style=\"thin\"><color rgb=\"FF000000\"/></right><top style=\"thin\"><color rgb=\"FF000000\"/></top><bottom style=\"thin\"><color rgb=\"FF000000\"/></bottom><diagonal/></border></borders>")
+            append("<borders count=\"18\"><border><left/><right/><top/><bottom/><diagonal/></border>")
+            append("<border><left style=\"thin\"><color rgb=\"FF000000\"/></left><right style=\"thin\"><color rgb=\"FF000000\"/></right><top style=\"thin\"><color rgb=\"FF000000\"/></top><bottom style=\"thin\"><color rgb=\"FF000000\"/></bottom><diagonal/></border>")
+            for(mask in 0..15) {
+                append("<border>")
+                for((side,bit) in listOf("left" to 1,"right" to 2,
+                    "top" to 4,"bottom" to 8)) {
+                    if((mask and bit)!=0) {
+                        append("<$side style=\"thin\"><color rgb=\"FF000000\"/></$side>")
+                    } else append("<$side/>")
+                }
+                append("<diagonal/></border>")
+            }
+            append("</borders>")
             append("<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>")
-            append("<cellXfs count=\"${styles.length()+2}\"><xf fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\"/>")
+            append("<cellXfs count=\"${styles.length()+2+styles.length()*16}\"><xf fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\"/>")
             for(i in 0 until styles.length()){
                 val st=styles.getJSONArray(i)
                 val align=when(st.getString(2)){"c"->"center";"r"->"right";else->"left"}
@@ -355,6 +409,17 @@ object VtExcelExporter {
                 append("<alignment horizontal=\"$align\" vertical=\"center\" wrapText=\"${st.getInt(4)}\"/></xf>")
             }
             append("<xf fontId=\"1\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\"/>")
+            for(i in 0 until styles.length()) {
+                val st=styles.getJSONArray(i)
+                val align=when(st.getString(2)){"c"->"center";"r"->"right";else->"left"}
+                val vertical=when(st.optString(3).lowercase()) {
+                    "t","top"->"top";"b","bottom"->"bottom";else->"center"
+                }
+                for(mask in 0..15) {
+                    append("<xf fontId=\"${i+1}\" fillId=\"0\" borderId=\"${mask+2}\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\">")
+                    append("<alignment horizontal=\"$align\" vertical=\"$vertical\" wrapText=\"${st.getInt(4)}\"/></xf>")
+                }
+            }
             append("</cellXfs></styleSheet>")
         }
 
