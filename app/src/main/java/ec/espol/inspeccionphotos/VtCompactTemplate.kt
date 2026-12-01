@@ -17,6 +17,40 @@ internal object VtCompactTemplate {
     private var compact:JSONObject?=null
     private var expanded:JSONObject?=null
 
+    /**
+     * Los rótulos de las filas 112 y 117 comparten exactamente la misma
+     * altura, al igual que sus recuadros de contenido (113..116 y 118..119).
+     * Las filas vacías 130..135 absorben la diferencia para que Nomenclatura
+     * y el pie de defectos no se salgan de la hoja A4.
+     */
+    internal fun equalizeDenominationRows(original:List<Double>):List<Double> {
+        require(original.size>=70)
+        val heights=original.toMutableList()
+        fun at(row:Int)=row-69
+        val headerTarget=heights[at(112)]
+        val valueTarget=(113..116).sumOf { heights[at(it)] }
+        val headerDelta=(headerTarget-heights[at(117)]).coerceAtLeast(0.0)
+        val valueDelta=(valueTarget-heights[at(118)]-heights[at(119)]).coerceAtLeast(0.0)
+        val needed=headerDelta+valueDelta
+        if(needed==0.0)return heights
+        val donors=(130..135).toList()
+        val minimumBlankHeight=4.0
+        val capacity=donors.sumOf { (heights[at(it)]-minimumBlankHeight).coerceAtLeast(0.0) }
+        // Evitar extender el contenido sobre la leyenda inferior.
+        if(capacity < needed-0.001)return heights
+        heights[at(117)]+=headerDelta
+        heights[at(118)]+=valueDelta/2.0
+        heights[at(119)]+=valueDelta/2.0
+        var remaining=needed
+        donors.forEachIndexed { i,row ->
+            val available=(original[at(row)]-minimumBlankHeight).coerceAtLeast(0.0)
+            val discount=if(i==donors.lastIndex)remaining else needed*available/capacity
+            heights[at(row)]-=discount
+            remaining-=discount
+        }
+        return heights
+    }
+
     @Synchronized
     fun forReport(source:JSONObject,showDetail:Boolean):JSONObject {
         if(showDetail) {
@@ -27,6 +61,16 @@ internal object VtCompactTemplate {
         val copy=JSONObject(source.toString())
         val page=copy.getJSONArray("pages").getJSONObject(1)
         val sizes=page.getJSONArray("rows")
+        // Las dos filas de Denominación deben ocupar idéntica altura
+        // de encabezado y de contenido: fila superior Material/Lote y fila
+        // inferior Estado Superficial/Extensión. Redistribuir solamente el
+        // espacio vacío de Nomenclatura, sin alterar el total de la página.
+        if(!showDetail) {
+            val adjusted=equalizeDenominationRows(
+                List(sizes.length()) { sizes.getDouble(it) }
+            )
+            adjusted.forEachIndexed { index,height -> sizes.put(index,height) }
+        }
         val widths=copy.getJSONArray("cols")
         fun offsets(a:JSONArray):FloatArray {
             val out=FloatArray(a.length()+1)
