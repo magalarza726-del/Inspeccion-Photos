@@ -165,6 +165,7 @@ fun VtReportEditorScreen(
                                             officialCells=report.officialCells+d.officialCells,
                                             photoColumns=d.photoColumns,photoRows=d.photoRows,
                                             showPhotoNames=d.showPhotoNames,
+                                            showInspectionDetail=d.showInspectionDetail,
                                             leftLogoId=d.leftLogoId,rightLogoId=d.rightLogoId
                                         )
                                         android.widget.Toast.makeText(context,
@@ -346,6 +347,19 @@ fun VtReportEditorScreen(
                             Text("Las primeras dos páginas conservan el Excel oficial. La cuadrícula se aplica solo al anexo.",
                                 color=palette.muted,fontSize=11.sp)
                             Spacer(Modifier.height(10.dp))
+                            Text("Formato de inspección",color=palette.text,fontWeight=FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                Checkbox(checked=report.showInspectionDetail,onCheckedChange={checked->
+                                    update { it.copy(showInspectionDetail=checked) }
+                                })
+                                Column(Modifier.weight(1f)) {
+                                    Text("Mostrar tabla «Detalle de Inspección»",
+                                        color=palette.text,fontSize=12.sp)
+                                    Text("Desactivada: esquema ampliado, denominación a todo el ancho y nomenclatura debajo.",
+                                        color=palette.muted,fontSize=11.sp)
+                                }
+                            }
+                            Spacer(Modifier.height(9.dp))
                             Text("Diseño fotográfico",color=palette.text,fontWeight=FontWeight.Bold)
                             Text("Las fotografías mantienen su proporción, salvo recortes realizados con el editor.",
                                 color=palette.muted,fontSize=11.sp)
