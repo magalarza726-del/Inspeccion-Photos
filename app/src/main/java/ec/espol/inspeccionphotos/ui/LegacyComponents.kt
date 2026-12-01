@@ -87,7 +87,7 @@ enum class LegacyRootSection { HOME, FOLDERS, FORMS, TRASH, CONTROL_PANEL, SETTI
 fun LegacyAppShell(
     palette: LegacyPalette,
     selected: LegacyRootSection,
-    compactTitle: String = "Inspeccion Photos",
+    compactTitle: String = "INSPECCIÓN PHOTOS MEGAESTRUCTURAS",
     compactSubtitle: String = "",
     onHome: () -> Unit,
     content: @Composable BoxScope.(compact: Boolean) -> Unit
@@ -341,11 +341,19 @@ fun InspeccionPhotosSplash(palette: LegacyPalette) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(28.dp)) {
             Image(
                 painter = painterResource(R.drawable.inspeccion_photos_logo),
-                contentDescription = "Inspeccion Photos",
+                contentDescription = "INSPECCIÓN PHOTOS MEGAESTRUCTURAS",
                 modifier = Modifier.size(142.dp)
             )
             Spacer(Modifier.height(20.dp))
-            Text("Inspeccion Photos", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = androidx.compose.ui.res.stringResource(R.string.app_name),
+                color = Color.White,
+                fontSize = 19.sp,
+                lineHeight = 25.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2
+            )
             Spacer(Modifier.height(10.dp))
             Text(
                 "Organiza, documenta y comparte tus inspecciones",

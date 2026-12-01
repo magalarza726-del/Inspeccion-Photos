@@ -8,11 +8,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "ec.espol.inspeccionphotos"
+        applicationId = "ec.espol.inspeccionphotos.megaestructuras"
         minSdk = 26
         targetSdk = 36
-        versionCode = 343
-        versionName = "3.4.3-rotation-spatial-compile-fix"
+        versionCode = 400
+        versionName = "4.0.0-megaestructuras"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -916,7 +916,7 @@ fun InspeccionPhotosApp() {
         palette = palette,
         selected = rootSection,
         compactTitle = when (rootSection) {
-            LegacyRootSection.HOME -> "Inspeccion Photos"
+            LegacyRootSection.HOME -> "INSPECCIÓN PHOTOS MEGAESTRUCTURAS"
             LegacyRootSection.FOLDERS -> selectedFolder()?.name ?: "Cámara"
             LegacyRootSection.FORMS -> "Documentos"
             LegacyRootSection.CONTROL_PANEL -> "Formatos"

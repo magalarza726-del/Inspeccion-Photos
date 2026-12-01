@@ -40,7 +40,7 @@ fun MainMenuScreen(
         Spacer(Modifier.height(8.dp))
         Image(
             painterResource(R.drawable.inspeccion_photos_logo),
-            contentDescription = "Logotipo de Inspeccion Photos",
+            contentDescription = "Logotipo de INSPECCIÓN PHOTOS MEGAESTRUCTURAS",
             modifier = Modifier.size(if (compact) 82.dp else 104.dp).clickable {
                 if (!developerModeEnabled) {
                     logoTaps++
@@ -52,7 +52,15 @@ fun MainMenuScreen(
             }
         )
         Spacer(Modifier.height(8.dp))
-        Text("Inspeccion Photos", color = palette.text, fontSize = if (compact) 26.sp else 32.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = androidx.compose.ui.res.stringResource(R.string.app_name),
+            color = palette.text,
+            fontSize = if (compact) 20.sp else 27.sp,
+            lineHeight = if (compact) 25.sp else 33.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
         Spacer(Modifier.height(20.dp))
         Column(Modifier.widthIn(max = 780.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
