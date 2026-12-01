@@ -499,7 +499,7 @@ object VtExcelExporter {
                     drawing.append("<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"$widthEmu\" cy=\"$heightEmu\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>")
                 }
                 if(sheet==1) drawing.append(VtWeldSymbols.drawingXml(
-                    if(report.showInspectionDetail)0 else 14))
+                    if(report.showInspectionDetail)0 else 20))
                 frames.filter { it.sheet==sheet }.forEachIndexed { i,frame ->
                     drawing.append(VtPhotoFrameXml.shape(frame,500000+i))
                 }

@@ -18,29 +18,29 @@ internal object VtCompactTemplate {
     private var expanded:JSONObject?=null
 
     /**
-     * Los rótulos de las filas 112 y 117 comparten exactamente la misma
-     * altura, al igual que sus recuadros de contenido (113..116 y 118..119).
-     * Las filas vacías 130..135 absorben la diferencia para que Nomenclatura
-     * y el pie de defectos no se salgan de la hoja A4.
+     * Denominación ahora ocupa las filas 115..125. Los encabezados
+     * de las filas 118 y 123 tienen igual altura; sus campos 119..122
+     * y 124..125, también. El esquema (filas 90..114) cede un pequeño
+     * espacio para conservar el alto total A4 y la posición del pie.
      */
     internal fun equalizeDenominationRows(original:List<Double>):List<Double> {
         require(original.size>=70)
         val heights=original.toMutableList()
         fun at(row:Int)=row-69
-        val headerTarget=heights[at(112)]
-        val valueTarget=(113..116).sumOf { heights[at(it)] }
-        val headerDelta=(headerTarget-heights[at(117)]).coerceAtLeast(0.0)
-        val valueDelta=(valueTarget-heights[at(118)]-heights[at(119)]).coerceAtLeast(0.0)
+        val headerTarget=heights[at(118)]
+        val valueTarget=(119..122).sumOf { heights[at(it)] }
+        val headerDelta=(headerTarget-heights[at(123)]).coerceAtLeast(0.0)
+        val valueDelta=(valueTarget-heights[at(124)]-heights[at(125)]).coerceAtLeast(0.0)
         val needed=headerDelta+valueDelta
         if(needed==0.0)return heights
-        val donors=(130..135).toList()
+        val donors=(90..114).toList()
         val minimumBlankHeight=4.0
         val capacity=donors.sumOf { (heights[at(it)]-minimumBlankHeight).coerceAtLeast(0.0) }
         // Evitar extender el contenido sobre la leyenda inferior.
         if(capacity < needed-0.001)return heights
-        heights[at(117)]+=headerDelta
-        heights[at(118)]+=valueDelta/2.0
-        heights[at(119)]+=valueDelta/2.0
+        heights[at(123)]+=headerDelta
+        heights[at(124)]+=valueDelta/2.0
+        heights[at(125)]+=valueDelta/2.0
         var remaining=needed
         donors.forEachIndexed { i,row ->
             val available=(original[at(row)]-minimumBlankHeight).coerceAtLeast(0.0)
@@ -136,34 +136,36 @@ internal object VtCompactTemplate {
             if(row<=87 || row>=136)resultCells.put(JSONArray(a.toString()))
         }
 
-        // Esquema de la junta: dos imágenes en espacios iguales, sin denominación lateral.
+        // La nomenclatura del Excel original ocupa diez filas. Reducimos
+        // el panel anterior (16 filas) a esa altura; el espacio liberado
+        // pasa al esquema, que puede alojar las figuras más grandes.
         sourceCell("A88",1,88,36,1)
-        // Tabla Denominación bajo el esquema, ocupando las 36 columnas.
-        sourceCell("Z90",1,109,36,1,"DENOMINACIÓN",false,"A106")
-        sourceCell("Z92",1,110,36,2)
-        sourceCell("Z94",1,112,18)
-        sourceCell("AE94",19,112,18)
-        sourceCell("Z96",1,113,18)
-        sourceCell("AE96",19,113,18)
-        sourceCell("Z97",1,114,18)
-        sourceCell("Z98",1,115,18)
-        sourceCell("AE98",19,115,18)
-        sourceCell("Z99",1,116,18)
-        sourceCell("Z100",1,117,18)
-        sourceCell("AE100",19,117,18)
-        sourceCell("Z102",1,118,18,2)
-        sourceCell("AE102",19,118,18)
-        sourceCell("AE103",19,119,18)
+        // Denominación conserva la anchura completa y las dos columnas.
+        sourceCell("Z90",1,115,36,1,"DENOMINACIÓN",false,"A106")
+        sourceCell("Z92",1,116,36,2)
+        sourceCell("Z94",1,118,18)
+        sourceCell("AE94",19,118,18)
+        sourceCell("Z96",1,119,18)
+        sourceCell("AE96",19,119,18)
+        sourceCell("Z97",1,120,18)
+        sourceCell("Z98",1,121,18)
+        sourceCell("AE98",19,121,18)
+        sourceCell("Z99",1,122,18)
+        sourceCell("Z100",1,123,18)
+        sourceCell("AE100",19,123,18)
+        sourceCell("Z102",1,124,18,2)
+        sourceCell("AE102",19,124,18)
+        sourceCell("AE103",19,125,18)
 
-        // Mantener exactamente las entradas y símbolos de Nomenclatura:
-        // trasladar 14 filas hacia abajo, después de Denominación.
-        sourceCell("A106",1,120,36)
+        // Nomenclatura vuelve a su altura original (cabecera y nueve
+        // filas de letras/símbolos) sin eliminar ninguna definición.
+        sourceCell("A106",1,126,36)
         for(i in 0 until sourceCells.length()){
             val a=sourceCells.getJSONArray(i)
             val oldRow=a.getInt(2)+68
             if(oldRow !in 107..115)continue
             val col=a.getInt(1)
-            val target=oldRow+14
+            val target=oldRow+20
             val ref=a.getString(0)
             sourceCell(ref,col,target,a.getInt(3),a.getInt(4))
         }
@@ -197,14 +199,15 @@ internal object VtCompactTemplate {
         fun v(column:Int,start:Int,end:Int,weight:Int=2){
             borders.put(line(false,x[column],pos(start),pos(end),weight))
         }
-        // Marco de esquema + denominación.
-        h(88,3);h(89,3);h(109,3);h(110,3)
-        h(112);h(113);h(117);h(118);h(120,3)
+        // Bordes basados en los nuevos límites reales, no en las filas
+        // anteriores; así no quedan líneas atravesando texto y casillas.
+        h(88,3);h(89,3);h(115,3);h(116,3)
+        h(118);h(119);h(123);h(124);h(126,3)
         v(0,88,139,3);v(36,88,139,3)
-        v(18,112,120,2)
-        // Nomenclatura: mismo ancho total, tres columnas estructurales.
-        h(121,3);h(136,3)
-        v(8,121,136);v(15,121,136)
+        v(18,118,126,2)
+        // Nomenclatura en tres columnas, a la altura del Excel original.
+        h(127,3);h(136,3)
+        v(8,127,136);v(15,127,136)
         // La leyenda de defectos debe cerrar también por debajo.
         h(139,3)
         page.put("lines",borders)
@@ -224,7 +227,7 @@ internal object VtCompactTemplate {
         // 4 % de separación permite mantener el aumento objetivo del 50 %.
         val gap=full*.04f
         val slotW=(full-gap)/2f
-        val availableH=pos(109)-pos(89)
+        val availableH=pos(115)-pos(89)
         for(i in 0 until sourceImages.length()) {
             val img=sourceImages.getJSONArray(i)
             val id=img.getInt(0)
@@ -239,7 +242,7 @@ internal object VtCompactTemplate {
             val w=originalW*factor
             val height=originalH*factor
             val cx=if(id==2)slotW/2f else full-slotW/2f
-            val cy=(pos(89)+pos(109))/2f
+            val cy=(pos(89)+pos(115))/2f
             images.put(JSONArray().put(id)
                 .put((cx-w/2f).toDouble()).put((cy-height/2f).toDouble())
                 .put(w.toDouble()).put(height.toDouble()))

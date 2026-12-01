@@ -351,7 +351,7 @@ internal object VtOfficialTemplateRenderer {
 
         if(templatePage==1 && !headerOnly) {
             VtWeldSymbols.drawPdf(canvas,xs,ys,scaleY,
-                if(report.showInspectionDetail)0 else 14)
+                if(report.showInspectionDetail)0 else 20)
         }
 
         val images = page.getJSONArray("img")
