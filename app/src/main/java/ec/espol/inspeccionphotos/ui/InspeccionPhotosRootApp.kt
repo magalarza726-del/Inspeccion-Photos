@@ -582,7 +582,11 @@ fun InspeccionPhotosApp() {
                 Toast.makeText(context, "La copia superaría los 7 subniveles", Toast.LENGTH_LONG).show(); return@launch
             }
             val rootName = uniqueSiblingName(source, " - Copia")
-            val copy = withContext(Dispatchers.IO) { duplicateFolderFiles(source, rootName) }
+            val copy = withContext(Dispatchers.IO) {
+                duplicateFolderFiles(source, rootName).also {
+                    vtStore.duplicateTree(source, it)
+                }
+            }
             persist(InspectionTree.insert(folders, parentId, copy))
             Toast.makeText(context, "Carpeta duplicada", Toast.LENGTH_SHORT).show()
         }
@@ -710,7 +714,11 @@ fun InspeccionPhotosApp() {
                 candidate = "$base ($n)"
                 n++
             }
-            val copied = withContext(Dispatchers.IO) { duplicateFolderFiles(source, candidate) }
+            val copied = withContext(Dispatchers.IO) {
+                duplicateFolderFiles(source, candidate).also {
+                    vtStore.duplicateTree(source, it)
+                }
+            }
             persist(InspectionTree.insert(folders, destinationId, copied))
             Toast.makeText(context, "Copia creada", Toast.LENGTH_SHORT).show()
         }

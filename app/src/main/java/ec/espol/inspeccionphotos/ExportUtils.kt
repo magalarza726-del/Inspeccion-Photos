@@ -282,10 +282,10 @@ object ExportUtils {
                     writeText(CustomReportExporter.createStructureManifest(inspection))
                 }
                 addToZip(zip, manifest, "estructura/estructura_carpetas.json")
-                VtReportStore(context).exportReport(inspection.id)?.let { payload ->
-                    val vtFile = File(outDir, "informe_vt_${sanitize(inspection.id)}.json")
+                VtReportStore(context).exportTree(inspection)?.let { payload ->
+                    val vtFile = File(outDir, "informes_vt_${sanitize(inspection.id)}.json")
                     vtFile.writeText(payload)
-                    addToZip(zip, vtFile, "estructura/informe_vt.json")
+                    addToZip(zip, vtFile, "estructura/informes_vt.json")
                 }
                 addFolderPhotos(zip, inspection, "fotos/${sanitize(inspection.name)}")
             }

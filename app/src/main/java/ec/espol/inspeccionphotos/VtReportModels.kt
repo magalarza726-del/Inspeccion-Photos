@@ -175,6 +175,35 @@ class VtReportStore(context: Context) {
         save(restored)
     }
 
+    /** Respaldo de todos los informes VT dentro de una jerarquía exportada. */
+    fun exportTree(root: Inspection): String? {
+        val records=JSONArray()
+        fun add(folder: Inspection) {
+            load(folder.id)?.let { records.put(toJson(it)) }
+            folder.children.forEach(::add)
+        }
+        add(root)
+        if (records.length()==0) return null
+        return JSONObject().apply {
+            put("format","inspeccion-photos-vt-reports")
+            put("version",1)
+            put("reports",records)
+        }.toString(2)
+    }
+
+    fun importTree(payload: String, folderIdMap: Map<String,String>) {
+        val obj=JSONObject(payload)
+        require(obj.optString("format")=="inspeccion-photos-vt-reports") {
+            "El respaldo VT no tiene un formato compatible"
+        }
+        val reports=obj.optJSONArray("reports") ?: JSONArray()
+        for (i in 0 until reports.length()) {
+            val report=fromJson(reports.getJSONObject(i))
+            val newId=folderIdMap[report.folderId] ?: continue
+            save(report.copy(folderId=newId))
+        }
+    }
+
     /** Duplica los datos VT cuando se copian las carpetas y sus evidencias. */
     fun duplicateTree(source: Inspection, copy: Inspection) {
         load(source.id)?.let { original ->

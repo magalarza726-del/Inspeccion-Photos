@@ -30,10 +30,14 @@ class InspectionArchiveImporter(private val context: Context) {
             }
             val rootJson = manifest.optJSONObject("root") ?: error("El manifiesto no contiene una carpeta raíz")
             val rootZipPath = "fotos/${sanitizePathSegment(rootJson.optString("name").ifBlank { "Proyecto" })}"
-            val imported = decodeNode(rootJson, File(tempRoot, rootZipPath))
-            val vtJson = File(tempRoot, "estructura/informe_vt.json")
-            if (vtJson.isFile) {
-                VtReportStore(context).importReport(vtJson.readText(), imported.id)
+            val folderIdMap = mutableMapOf<String,String>()
+            val imported = decodeNode(rootJson, File(tempRoot, rootZipPath), folderIdMap)
+            val vtStore = VtReportStore(context)
+            val vtTree = File(tempRoot, "estructura/informes_vt.json")
+            val vtOld = File(tempRoot, "estructura/informe_vt.json")
+            when {
+                vtTree.isFile -> vtStore.importTree(vtTree.readText(), folderIdMap)
+                vtOld.isFile -> vtStore.importReport(vtOld.readText(), imported.id)
             }
             return imported
         } finally {
@@ -64,8 +68,11 @@ class InspectionArchiveImporter(private val context: Context) {
         } ?: error("No se pudo abrir el ZIP seleccionado")
     }
 
-    private fun decodeNode(json: JSONObject, photoDirectory: File): Inspection {
+    private fun decodeNode(
+        json: JSONObject, photoDirectory: File, folderIdMap: MutableMap<String,String>
+    ): Inspection {
         val newId = UUID.randomUUID().toString()
+        json.optString("id").takeIf { it.isNotBlank() }?.let { folderIdMap[it] = newId }
         val photosJson = json.optJSONArray("photos") ?: JSONArray()
         val photos = buildList {
             val objects = (0 until photosJson.length())
@@ -105,7 +112,7 @@ class InspectionArchiveImporter(private val context: Context) {
             .mapIndexed { fallbackIndex, childJson ->
                 val order = childJson.optInt("order", fallbackIndex)
                 val childDirName = "%04d_%s".format(order + 1, sanitizePathSegment(childJson.optString("name")))
-                decodeNode(childJson, File(photoDirectory, childDirName))
+                decodeNode(childJson, File(photoDirectory, childDirName), folderIdMap)
             }
 
         return Inspection(
