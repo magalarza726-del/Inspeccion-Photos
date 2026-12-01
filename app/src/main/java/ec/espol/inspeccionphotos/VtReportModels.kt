@@ -1,0 +1,163 @@
+package ec.espol.inspeccionphotos
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+/** Registro técnico VT independiente de la estructura fotográfica.
+ * No almacena copias de imágenes: usa las fotos de la carpeta y sus descendientes.
+ * No impone límites artificiales a juntas, fotos u observaciones.
+ */
+data class VtJoint(
+    val id: String = UUID.randomUUID().toString(),
+    val number: String = "",
+    val element: String = "",
+    val jointType: String = "",
+    val totalLengthM: String = "",
+    val inspectedLengthM: String = "",
+    val welderStamp: String = "",
+    val evaluation: String = "TOTAL",
+    val defect: String = "N/A",
+    val result: String = "PENDIENTE",
+    val reinspection: String = "N/A",
+    val observations: String = ""
+)
+
+data class VtReport(
+    val folderId: String,
+    val number: String = "",
+    val revision: String = "001",
+    val reportDate: String = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date()),
+    val preparedBy: String = "",
+    val client: String = "",
+    val project: String = "",
+    val testLocation: String = "",
+    val contractor: String = "",
+    val supervisor: String = "",
+    val reference: String = "",
+    val welders: String = "",
+    val material: String = "",
+    val batch: String = "",
+    val process: String = "",
+    val wps: String = "",
+    val norm: String = "AWS B1.11",
+    val acceptanceCriteria: String = "AWS D1.1:2025, cap. 8, tabla 8.1",
+    val technique: String = "Inspección visual directa",
+    val equipment: String = "",
+    val illumination: String = "",
+    val temperature: String = "",
+    val generalNotes: String = "",
+    val inspectedBy: String = "",
+    val reviewedBy: String = "",
+    val approvedBy: String = "",
+    val joints: List<VtJoint> = emptyList(),
+    /** Fotografía existente -> id de junta; sin asociación se exporta por carpeta. */
+    val photoJointIds: Map<String, String> = emptyMap(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+data class VtEvidence(val photo: PhotoItem, val folderPath: String, val folderId: String) {
+    val path: String get() = photo.path
+}
+
+object VtEvidenceCollector {
+    /** Incluye todas las fotos de la carpeta y sus subcarpetas, sin límite de 20. */
+    fun collect(root: Inspection): List<VtEvidence> {
+        val output = mutableListOf<VtEvidence>()
+        fun visit(folder: Inspection, prefix: String) {
+            val path = if (prefix.isBlank()) folder.name else "$prefix / ${folder.name}"
+            folder.photos.forEach { output += VtEvidence(it, path, folder.id) }
+            folder.children.forEach { visit(it, path) }
+        }
+        visit(root, "")
+        return output.distinctBy { it.path }
+    }
+}
+
+class VtReportStore(context: Context) {
+    private val file = File(context.filesDir, "vt_visual_reports.json")
+    private fun jointToJson(j: VtJoint) = JSONObject().apply {
+        put("id",j.id); put("number",j.number); put("element",j.element); put("jointType",j.jointType)
+        put("totalLengthM",j.totalLengthM);put("inspectedLengthM",j.inspectedLengthM)
+        put("welderStamp",j.welderStamp);put("evaluation",j.evaluation);put("defect",j.defect)
+        put("result",j.result);put("reinspection",j.reinspection);put("observations",j.observations)
+    }
+    private fun jointFromJson(j: JSONObject) = VtJoint(
+        id=j.optString("id").ifBlank { UUID.randomUUID().toString() },
+        number=j.optString("number"),element=j.optString("element"),
+        jointType=j.optString("jointType"),totalLengthM=j.optString("totalLengthM"),
+        inspectedLengthM=j.optString("inspectedLengthM"),welderStamp=j.optString("welderStamp"),
+        evaluation=j.optString("evaluation","TOTAL"),defect=j.optString("defect","N/A"),
+        result=j.optString("result","PENDIENTE"),reinspection=j.optString("reinspection","N/A"),
+        observations=j.optString("observations")
+    )
+    private fun toJson(r: VtReport) = JSONObject().apply {
+        put("folderId",r.folderId);put("number",r.number);put("revision",r.revision)
+        put("reportDate",r.reportDate);put("preparedBy",r.preparedBy);put("client",r.client)
+        put("project",r.project);put("testLocation",r.testLocation);put("contractor",r.contractor)
+        put("supervisor",r.supervisor);put("reference",r.reference);put("welders",r.welders)
+        put("material",r.material);put("batch",r.batch);put("process",r.process);put("wps",r.wps)
+        put("norm",r.norm);put("acceptanceCriteria",r.acceptanceCriteria)
+        put("technique",r.technique);put("equipment",r.equipment);put("illumination",r.illumination)
+        put("temperature",r.temperature);put("generalNotes",r.generalNotes)
+        put("inspectedBy",r.inspectedBy);put("reviewedBy",r.reviewedBy);put("approvedBy",r.approvedBy)
+        put("updatedAt",r.updatedAt)
+        put("joints",JSONArray(r.joints.map(::jointToJson)))
+        put("photoJointIds",JSONObject(r.photoJointIds))
+    }
+    private fun fromJson(j:JSONObject) : VtReport {
+        val a=j.optJSONArray("joints")?:JSONArray()
+        val ids=j.optJSONObject("photoJointIds")?:JSONObject()
+        return VtReport(
+            folderId=j.optString("folderId"),number=j.optString("number"),
+            revision=j.optString("revision","001"),reportDate=j.optString("reportDate"),
+            preparedBy=j.optString("preparedBy"),client=j.optString("client"),
+            project=j.optString("project"),testLocation=j.optString("testLocation"),
+            contractor=j.optString("contractor"),supervisor=j.optString("supervisor"),
+            reference=j.optString("reference"),welders=j.optString("welders"),
+            material=j.optString("material"),batch=j.optString("batch"),
+            process=j.optString("process"),wps=j.optString("wps"),
+            norm=j.optString("norm","AWS B1.11"),
+            acceptanceCriteria=j.optString("acceptanceCriteria","AWS D1.1:2025, cap. 8, tabla 8.1"),
+            technique=j.optString("technique","Inspección visual directa"),
+            equipment=j.optString("equipment"),illumination=j.optString("illumination"),
+            temperature=j.optString("temperature"),generalNotes=j.optString("generalNotes"),
+            inspectedBy=j.optString("inspectedBy"),reviewedBy=j.optString("reviewedBy"),
+            approvedBy=j.optString("approvedBy"),
+            joints=List(a.length()) { jointFromJson(a.getJSONObject(it)) },
+            photoJointIds=ids.keys().asSequence().associateWith { ids.optString(it) },
+            updatedAt=j.optLong("updatedAt")
+        )
+    }
+    private fun readAll() : JSONObject = runCatching {
+        if (file.exists()) JSONObject(file.readText()) else JSONObject()
+    }.getOrElse { JSONObject() }
+
+    fun load(folderId: String): VtReport? = runCatching {
+        readAll().optJSONObject(folderId)?.let(::fromJson)
+    }.getOrNull()
+
+    @Synchronized fun save(report: VtReport) {
+        val all=readAll()
+        all.put(report.folderId,toJson(report.copy(updatedAt=System.currentTimeMillis())))
+        val tmp=File(file.parentFile,"vt_visual_reports.tmp")
+        tmp.writeText(all.toString())
+        if (!tmp.renameTo(file)) {
+            tmp.copyTo(file,overwrite=true)
+            tmp.delete()
+        }
+    }
+    fun fresh(folder: Inspection, companyName: String = ""): VtReport = VtReport(
+        folderId=folder.id,
+        number=folder.ot,
+        preparedBy=companyName,
+        project=folder.name,
+        reference="Inspección visual de soldaduras — ${folder.name}",
+        generalNotes=folder.generalObs
+    )
+}
