@@ -162,7 +162,7 @@ internal object VtOfficialTemplateRenderer {
         val ys = offsets(page.getJSONArray("rows"))
         val scaleX = (PAGE_W - 2 * MARGIN_X) / xs.last().coerceAtLeast(1f)
         val scaleY = (PAGE_H - 2 * MARGIN_Y) / ys.last().coerceAtLeast(1f)
-        val headerBottom = if (templatePage == 0) 0 else ys[19]
+        val headerBottom: Float = if (templatePage == 0) 0f else ys[19]
         val maxY = if (headerOnly) headerBottom else ys.last()
         val atlas = context.assets.open("vt_official/atlas.jpg").use {
             BitmapFactory.decodeStream(it)
