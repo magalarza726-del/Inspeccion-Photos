@@ -25,8 +25,9 @@ internal object VtWeldSymbols {
         Segment(6707,108,0,6707,109,0,1654532,8848725,0,152400)
     )
 
-    fun drawPdf(canvas:Canvas,xs:FloatArray,ys:FloatArray,scaleY:Float) {
-        if(xs.size<=8 || ys.size<=43) return
+    fun drawPdf(canvas:Canvas,xs:FloatArray,ys:FloatArray,
+                scaleY:Float,rowOffset:Int=0) {
+        if(xs.size<=8 || ys.size<=43+rowOffset) return
         val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color=Color.rgb(77,129,190)
             style=Paint.Style.STROKE
@@ -36,21 +37,21 @@ internal object VtWeldSymbols {
         original.forEach { line ->
             val x1=xs[8]+line.fromX/12700f
             val x2=xs[8]+line.toX/12700f
-            val y1=ys[line.fromRow-68]+line.fromY/12700f
-            val y2=ys[line.toRow-68]+line.toY/12700f
+            val y1=ys[line.fromRow-68+rowOffset]+line.fromY/12700f
+            val y2=ys[line.toRow-68+rowOffset]+line.toY/12700f
             if(line.flipV) canvas.drawLine(x1,y2,x2,y1,paint)
             else canvas.drawLine(x1,y1,x2,y2,paint)
         }
     }
 
     /** Shapes DrawingML reales: Excel puede editar los conectores. */
-    fun drawingXml():String = buildString {
+    fun drawingXml(rowOffset:Int=0):String = buildString {
         original.forEachIndexed { i,line ->
             append("<xdr:twoCellAnchor editAs=\"oneCell\">")
             append("<xdr:from><xdr:col>8</xdr:col><xdr:colOff>${line.fromX}</xdr:colOff>")
-            append("<xdr:row>${line.fromRow}</xdr:row><xdr:rowOff>${line.fromY}</xdr:rowOff></xdr:from>")
+            append("<xdr:row>${line.fromRow+rowOffset}</xdr:row><xdr:rowOff>${line.fromY}</xdr:rowOff></xdr:from>")
             append("<xdr:to><xdr:col>8</xdr:col><xdr:colOff>${line.toX}</xdr:colOff>")
-            append("<xdr:row>${line.toRow}</xdr:row><xdr:rowOff>${line.toY}</xdr:rowOff></xdr:to>")
+            append("<xdr:row>${line.toRow+rowOffset}</xdr:row><xdr:rowOff>${line.toY}</xdr:rowOff></xdr:to>")
             append("<xdr:cxnSp><xdr:nvCxnSpPr><xdr:cNvPr id=\"${200+i}\" name=\"Simbolo soldadura ${i+1}\"/>")
             append("<xdr:cNvCxnSpPr/></xdr:nvCxnSpPr><xdr:spPr><a:xfrm")
             if(line.flipV) append(" flipV=\"1\"")

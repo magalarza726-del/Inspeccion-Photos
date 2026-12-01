@@ -68,7 +68,7 @@ object VtExcelExporter {
         cells.joinToString("")+"</row>"
 
     fun createXlsx(context:Context,folder:Inspection,report:VtReport):File {
-        val src=VtOfficialTemplateRenderer.template(context)
+        val src=VtOfficialTemplateRenderer.template(context,report)
         val pages=src.getJSONArray("pages")
         val styles=src.getJSONArray("styles")
         val cols=src.getJSONArray("cols")
@@ -152,7 +152,8 @@ object VtExcelExporter {
                 val spanCol=row.getInt(3)
                 val spanRow=row.getInt(4)
                 val number=ref.dropWhile { it.isLetter() }.toInt()
-                val output=VtOfficialTemplateRenderer.value(ref,report,p+1,total)
+                val dataRef=if(row.length()>7)row.getString(7) else ref
+                val output=VtOfficialTemplateRenderer.value(dataRef,report,p+1,total)
                     ?:row.getString(6)
                 val r0=(number-first).coerceIn(0,sourceY.lastIndex-1)
                 val r1=(r0+spanRow).coerceAtMost(sourceY.lastIndex)
@@ -476,7 +477,8 @@ object VtExcelExporter {
                     val heightEmu=(pic.endRow-pic.row).coerceAtLeast(1)*190500L
                     drawing.append("<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"$widthEmu\" cy=\"$heightEmu\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>")
                 }
-                if(sheet==1) drawing.append(VtWeldSymbols.drawingXml())
+                if(sheet==1) drawing.append(VtWeldSymbols.drawingXml(
+                    if(report.showInspectionDetail)0 else 14))
                 drawing.append("</xdr:wsDr>")
                 write(zip,"xl/drawings/drawing$sheet.xml",drawing.toString())
                 val rels=buildString {

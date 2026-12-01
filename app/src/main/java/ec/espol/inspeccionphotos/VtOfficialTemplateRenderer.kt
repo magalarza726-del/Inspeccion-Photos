@@ -51,7 +51,9 @@ internal object VtOfficialTemplateRenderer {
     fun pageCount(context: Context): Int = layout(context).getJSONArray("pages").length()
 
     /** Compartir la misma plantilla y el mismo mapeo con el exportador Excel. */
-    internal fun template(context: Context): JSONObject = layout(context)
+    internal fun template(context: Context, report: VtReport? = null): JSONObject =
+        if(report==null) layout(context)
+        else VtCompactTemplate.forReport(layout(context),report.showInspectionDetail)
 
     internal fun value(ref: String, report: VtReport, page: Int, totalPages: Int): String? =
         field(ref, report, page, totalPages)
@@ -163,7 +165,7 @@ internal object VtOfficialTemplateRenderer {
         totalPages: Int,
         headerOnly: Boolean = false
     ) {
-        val spec = layout(context)
+        val spec = template(context,report)
         val pages = spec.getJSONArray("pages")
         val page = pages.getJSONObject(templatePage.coerceIn(0, pages.length() - 1))
         val xs = offsets(spec.getJSONArray("cols"))
@@ -234,7 +236,7 @@ internal object VtOfficialTemplateRenderer {
             val fixed = segment.getDouble(1).toFloat()
             val from = segment.getDouble(2).toFloat()
             val to = segment.getDouble(3).toFloat()
-            if (horizontal && fixed >= maxY) continue
+            if (horizontal && fixed > maxY + .05f) continue
             if (!horizontal && from >= maxY) continue
             stroke.strokeWidth = if (segment.getInt(4) >= 3) 1.7f else .75f
             for ((start,end) in visiblePieces(horizontal,fixed,from,
@@ -283,12 +285,13 @@ internal object VtOfficialTemplateRenderer {
         for (i in 0 until cells.length()) {
             val a = cells.getJSONArray(i)
             val ref = a.getString(0)
+            val dataRef = if(a.length()>7) a.getString(7) else ref
             val col = a.getInt(1) - 1
             val row = a.getInt(2) - 1
             if (row < 0 || row >= ys.lastIndex || ys[row] >= maxY) continue
             val wcol = (col + a.getInt(3)).coerceAtMost(xs.lastIndex)
             val hrow = (row + a.getInt(4)).coerceAtMost(ys.lastIndex)
-            val text = field(ref, report, reportPage, totalPages) ?: a.getString(6)
+            val text = field(dataRef, report, reportPage, totalPages) ?: a.getString(6)
             if (text.isBlank()) continue
             val style = styles.getJSONArray(a.getInt(5))
             val font = Paint(black).apply {
@@ -340,7 +343,8 @@ internal object VtOfficialTemplateRenderer {
         }
 
         if(templatePage==1 && !headerOnly) {
-            VtWeldSymbols.drawPdf(canvas,xs,ys,scaleY)
+            VtWeldSymbols.drawPdf(canvas,xs,ys,scaleY,
+                if(report.showInspectionDetail)0 else 14)
         }
 
         val images = page.getJSONArray("img")
