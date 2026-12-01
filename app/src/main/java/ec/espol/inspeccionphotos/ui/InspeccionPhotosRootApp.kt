@@ -67,6 +67,7 @@ fun InspeccionPhotosApp() {
     val reportStore = remember { CustomReportConfigStore(context) }
     val photoPresetStore = remember { PhotoReportPresetStore(context, reportStore) }
     val formStore = remember { FormTemplateStore(context) }
+    val vtStore = remember { VtReportStore(context) }
     val trashStore = remember { TrashStore(context) }
     var trashEntries by remember { mutableStateOf(trashStore.load()) }
     val archiveImporter = remember { InspectionArchiveImporter(context) }
@@ -161,6 +162,8 @@ fun InspeccionPhotosApp() {
     var confirmDialog by remember { mutableStateOf<LegacyConfirmState?>(null) }
     var configureFolderId by remember { mutableStateOf<String?>(null) }
     var folderMoreMenuId by remember { mutableStateOf<String?>(null) }
+    var vtReportFolderId by remember { mutableStateOf<String?>(null) }
+    var vtReportExportBusy by remember { mutableStateOf(false) }
     var folderToolsId by remember { mutableStateOf<String?>(null) }
     var folderSortPickerId by remember { mutableStateOf<String?>(null) }
     var folderPreviewId by remember { mutableStateOf<String?>(null) }
@@ -1464,6 +1467,7 @@ fun InspeccionPhotosApp() {
                 options = listOf(
                     "Herramientas de carpeta" to { folderToolsId = id },
                     "Vista previa de esta sección" to { folderPreviewId = id },
+                    "Informe de Inspección Visual (VT)" to { vtReportFolderId = id },
                     "Compartir rápido" to { shareQuick(folder) },
                     "Compartir completo" to { exportFolder(folder) },
                     "Configuración de cámara" to { cameraSettingsVisible = true }
@@ -1633,6 +1637,48 @@ fun InspeccionPhotosApp() {
             onSessionModeChange = { cameraSessionMode = it; prefs.cameraSessionMode = it },
             onConfirmationChange = { askPhotoConfirmation = it; prefs.askPhotoConfirmation = it }
         )
+    }
+
+    vtReportFolderId?.let { folderId ->
+        InspectionTree.find(folders,folderId)?.let { target ->
+            VtReportEditorScreen(
+                folder=target,
+                palette=palette,
+                store=vtStore,
+                companyName=companyName,
+                logoPath=pdfLogoPath,
+                onDismiss={ vtReportFolderId=null },
+                onTakePhoto={
+                    vtReportFolderId=null
+                    selectedFolderId=folderId
+                    rootSectionName=LegacyRootSection.FOLDERS.name
+                    requestAddPhoto(folderId)
+                },
+                onShare={ data ->
+                    if (!vtReportExportBusy) {
+                        vtReportExportBusy=true
+                        scope.launch {
+                            val output=withContext(Dispatchers.IO) {
+                                runCatching {
+                                    VtReportExporter.createPdf(
+                                        context=context, folder=target,
+                                        report=data, companyName=companyName, logoPath=pdfLogoPath
+                                    )
+                                }
+                            }
+                            vtReportExportBusy=false
+                            output.onSuccess { pdf ->
+                                ExportUtils.shareFile(context,pdf,"application/pdf")
+                            }.onFailure {
+                                Toast.makeText(context,
+                                    "No se pudo generar el informe VT: ${it.message}",
+                                    Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            )
+        }
     }
 
     inputDialog?.let { state -> LegacyInputDialog(state) { inputDialog = null } }
