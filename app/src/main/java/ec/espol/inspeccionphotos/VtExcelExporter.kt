@@ -119,7 +119,7 @@ object VtExcelExporter {
         val heights=mutableMapOf<Int,Float>()
         val merges=mutableListOf<String>()
         val groups=VtPhotoLayout.groups(photoEvidence,report)
-        val total=2+groups.size
+        val total=2+groups.size+1
 
         for(p in 0 until pages.length()) {
             val page=pages.getJSONObject(p)
@@ -258,9 +258,7 @@ object VtExcelExporter {
             photoMerges.add("${colName(c1)}$r1:${colName(c2)}$r2")
         }
         // Mismo orden y número de fotos por página que el PDF.
-        groups.forEachIndexed { pageIndex, photosOnPage ->
-            val isClosing=pageIndex==groups.lastIndex
-            val start=pageIndex*68+1
+        fun appendHeader(start:Int,pageIndex:Int,heading:String) {
             // Encabezado repetido de la hoja oficial, con sus dos logotipos.
             leftLogoMedia?.let { media ->
                 pictures.add(Picture(2,0,start-1,3,start+5,
@@ -297,11 +295,15 @@ object VtExcelExporter {
                 "C.I. / ESTAMPA:", listOf(report.officialCells["W17"].orEmpty(),
                     report.officialCells["AG17"].orEmpty()).joinToString(" / "))
             headerLine(15,"REFERENCIA:",report.reference)
-            set(start+17,1,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA",4)
+            set(start+17,1,heading,4)
             merge(1,start+17,15,start+18)
+        }
+        groups.forEachIndexed { pageIndex, photosOnPage ->
+            val start=pageIndex*68+1
+            appendHeader(start,pageIndex,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA")
             val columns=VtPhotoLayout.columns(report)
-            val rows=if(isClosing)1 else VtPhotoLayout.rows(report)
-            val slotRows=if(isClosing)18 else 42/rows
+            val rows=VtPhotoLayout.rows(report)
+            val slotRows=42/rows
             photosOnPage.forEachIndexed { i,photo ->
                 val col=i%columns
                 val row=i/columns
@@ -328,8 +330,9 @@ object VtExcelExporter {
                 }
             }
         }
-        val lastStart=(groups.size-1)*68+1
-        val endPageRow=lastStart+41
+        val lastStart=groups.size*68+1
+        appendHeader(lastStart,groups.size,"OBSERVACIONES Y FIRMAS")
+        val endPageRow=lastStart+21
         set(endPageRow,1,"OBSERVACIONES:",4)
         merge(1,endPageRow,15,endPageRow)
         val notes=buildList{
@@ -360,7 +363,7 @@ object VtExcelExporter {
         val sheet2=StringBuilder()
         sheet2.append("<worksheet xmlns=\"$NS\" xmlns:r=\"$REL\"><sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr><sheetViews><sheetView showGridLines=\"0\" workbookViewId=\"0\"/></sheetViews>")
         sheet2.append("<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\" max=\"15\" width=\"6.4\" customWidth=\"1\"/></cols><sheetData>")
-        for(row in 1..maxOf(groups.size*68,signRow+9)) {
+        for(row in 1..maxOf((groups.size+1)*68,signRow+9)) {
             sheet2.append(joinRow(row,photoRows[row].orEmpty(),11.5f))
         }
         sheet2.append("</sheetData><mergeCells count=\"${photoMerges.size}\">")
@@ -368,9 +371,9 @@ object VtExcelExporter {
         sheet2.append("</mergeCells><printOptions horizontalCentered=\"1\"/>")
         sheet2.append("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.4\" bottom=\"0.4\" header=\"0\" footer=\"0\"/>")
         sheet2.append("<pageSetup orientation=\"portrait\" paperSize=\"9\" fitToWidth=\"1\" fitToHeight=\"0\"/>")
-        if(groups.size>1) {
-            sheet2.append("<rowBreaks count=\"${groups.size-1}\" manualBreakCount=\"${groups.size-1}\">")
-            for(i in 1 until groups.size) {
+        if(groups.isNotEmpty()) {
+            sheet2.append("<rowBreaks count=\"${groups.size}\" manualBreakCount=\"${groups.size}\">")
+            for(i in 1..groups.size) {
                 sheet2.append("<brk id=\"${i*68}\" max=\"16383\" man=\"1\"/>")
             }
             sheet2.append("</rowBreaks>")

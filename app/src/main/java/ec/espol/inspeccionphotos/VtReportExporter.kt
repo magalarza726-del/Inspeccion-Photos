@@ -66,7 +66,7 @@ object VtReportExporter {
         val line1=listOfNotNull(joint?.number?.takeIf{it.isNotBlank()},photo.name)
             .joinToString(" · ")
         val top=y+17f
-        val height=h-40f
+        val height=(h-38f).coerceAtLeast(12f)
         // Fotos completas: nunca recortar bordes ni deformar la relación de aspecto.
         val f=File(e.path)
         runCatching {
@@ -108,22 +108,19 @@ object VtReportExporter {
         }
         return lines
     }
-    /** Una sola geometría de celdas para cualquier combinación 2..4 × 2..4.
-     * Cada foto se centra sin recortar ni deformar su proporción original.
-     * La última página reserva siempre observaciones y firmas.
-     */
-    private fun photoLayout(c:Canvas,items:List<VtEvidence>,report:VtReport,closing:Boolean) {
-        val columns = report.photoColumns.coerceIn(2,4)
-        val rows = if (closing) 1 else report.photoRows.coerceIn(2,4)
-        val top = if (closing) 300f else 302f
-        val bottom = if (closing) 482f else 801f
-        val left = L + 11f
-        val right = R - 11f
-        val gapX = 9f
-        val gapY = if (closing) 0f else 8f
-        val width = ((right-left)-gapX*(columns-1))/columns
-        val height = ((bottom-top)-gapY*(rows-1))/rows
-        items.take(columns*rows).forEachIndexed { i,e ->
+    /** Ninguna página fotográfica utiliza una cuadrícula especial. */
+    private fun photoLayout(c:Canvas,items:List<VtEvidence>,report:VtReport) {
+        val columns=VtPhotoLayout.columns(report)
+        val rows=VtPhotoLayout.rows(report)
+        val top=302f
+        val bottom=801f
+        val left=L+11f
+        val right=R-11f
+        val gapX=9f
+        val gapY=8f
+        val width=((right-left)-gapX*(columns-1))/columns
+        val height=((bottom-top)-gapY*(rows-1))/rows
+        items.forEachIndexed { i,e ->
             val col=i%columns
             val row=i/columns
             image(c,e,report,left+col*(width+gapX),
@@ -131,13 +128,14 @@ object VtReportExporter {
         }
     }
     private fun notesAndSignatures(c:Canvas,r:VtReport,notes:List<String>) {
-        c.drawRect(L,491f,R,656f,border)
-        c.drawLine(L,508f,R,508f,border)
-        c.drawText("OBSERVACIONES:",L+3f,504f,bold)
-        notes.take(13).forEachIndexed { i,t ->
-            fit(c,t,L+10f,520f+i*10f,R-L-20f,regular)
+        // La página final empieza con observaciones, sin fotografías.
+        c.drawRect(L,301f,R,637f,border)
+        c.drawLine(L,323f,R,323f,border)
+        c.drawText("OBSERVACIONES:",L+5f,316f,bold)
+        notes.take(29).forEachIndexed { i,t ->
+            fit(c,t,L+10f,339f+i*10f,R-L-20f,regular)
         }
-        val top=664f
+        val top=645f
         val sectionWidth=(R-L)/3f
         val labels=listOf("INSPECCIONADO POR:","REVISADO POR:","APROBADO POR:")
         val people=listOf(r.inspectedBy,r.reviewedBy,r.approvedBy)
@@ -160,9 +158,7 @@ object VtReportExporter {
         companyName:String="",logoPath:String="",maxPreviewPages:Int?=null):File {
         val photos=VtEvidenceCollector.collect(folder)
         // Misma paginación que la exportación Excel; sin 2+3 fijo.
-        val photoGroups = VtPhotoLayout.groups(photos, report)
-        val chunks = photoGroups.dropLast(1)
-        val closingPhotos = photoGroups.lastOrNull().orEmpty()
+        val chunks=VtPhotoLayout.groups(photos,report)
         val evidenceNotes=buildList {
             if(report.generalNotes.isNotBlank())addAll(wrap(report.generalNotes,104))
             report.joints.filter{it.observations.isNotBlank()}.forEach {
@@ -172,8 +168,8 @@ object VtReportExporter {
                 addAll(wrap("• ${it.photo.name}: ${it.photo.observation}",104))
             }
         }
-        val closeNotes=evidenceNotes.takeLast(13)
-        val extras=evidenceNotes.dropLast(13)
+        val closeNotes=evidenceNotes.takeLast(29)
+        val extras=evidenceNotes.dropLast(29)
         val notePages=if(extras.isEmpty())0 else ceil(extras.size/47.0).toInt()
         val extraJoints=report.joints.drop(14)
         val jointPages=if(extraJoints.isEmpty())0 else ceil(extraJoints.size/19.0).toInt()
@@ -227,7 +223,7 @@ object VtReportExporter {
                 chunks.forEach{items->
                     val page=next();val c=page.canvas
                     header(context,c,report,n,total,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA")
-                    photoLayout(c,items,report,false)
+                    photoLayout(c,items,report)
                     doc.finishPage(page)
                 }
                 extras.chunked(47).forEach{lines->
@@ -238,9 +234,7 @@ object VtReportExporter {
                     doc.finishPage(page)
                 }
                 val last=next();val c=last.canvas
-                header(context,c,report,n,total,
-                    "REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA")
-                photoLayout(c,closingPhotos,report,true)
+                header(context,c,report,n,total,"OBSERVACIONES Y FIRMAS")
                 notesAndSignatures(c,report,closeNotes)
                 doc.finishPage(last)
             }catch(_:PreviewEnd) {
