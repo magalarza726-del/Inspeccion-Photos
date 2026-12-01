@@ -47,6 +47,7 @@ fun VtReportEditorScreen(
     var assigningPhotoKey by remember { mutableStateOf<String?>(null) }
     var confirmRemoveId by remember { mutableStateOf<String?>(null) }
     val photos = remember(folder) { VtEvidenceCollector.collect(folder) }
+    val jointById = remember(report.joints) { report.joints.associateBy { it.id } }
     val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(report) {
@@ -99,12 +100,40 @@ fun VtReportEditorScreen(
                                         color=palette.muted)
                                 }
                                 Button(onClick={
+                                    val highest=report.joints.mapNotNull {
+                                        it.number.trim().uppercase().removePrefix("J").toIntOrNull()
+                                    }.maxOrNull() ?: 0
                                     val next=VtJoint(
-                                        number="J${report.joints.size+1}",element=folder.name
+                                        number="J${highest+1}",element=folder.name
                                     )
                                     update{it.copy(joints=it.joints+next)}
                                     editingJointId=next.id
                                 }) { Text("+ Junta",fontSize=12.sp) }
+                            }
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick={
+                                        report.joints.lastOrNull()?.let { source ->
+                                            val highest=report.joints.mapNotNull {
+                                                it.number.trim().uppercase().removePrefix("J").toIntOrNull()
+                                            }.maxOrNull() ?: 0
+                                            val next=source.copy(
+                                                id=java.util.UUID.randomUUID().toString(),
+                                                number="J${highest+1}",
+                                                result="PENDIENTE",
+                                                defect="N/A",
+                                                reinspection="N/A",
+                                                observations=""
+                                            )
+                                            update { it.copy(joints=it.joints+next) }
+                                            editingJointId=next.id
+                                        }
+                                    },
+                                    enabled=report.joints.isNotEmpty(),
+                                    modifier=Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Duplicar datos de la última junta",fontSize=12.sp)
+                                }
                             }
                             Spacer(Modifier.height(9.dp))
                             Text("Los resultados son decisiones del inspector; la app no aprueba juntas automáticamente.",
@@ -165,9 +194,7 @@ fun VtReportEditorScreen(
                                 verticalArrangement=Arrangement.spacedBy(7.dp)
                             ) {
                                 items(photos,key={it.path}) { evidence ->
-                                    val selected=report.joints.firstOrNull {
-                                        it.id==report.photoJointIds[evidence.key]
-                                    }
+                                    val selected=jointById[report.photoJointIds[evidence.key]]
                                     Surface(color=palette.surface,border=BorderStroke(1.dp,palette.border),
                                         shape=RoundedCornerShape(12.dp)){
                                         Row(Modifier.fillMaxWidth().padding(11.dp),
@@ -201,6 +228,29 @@ fun VtReportEditorScreen(
                             Text("${report.joints.size} juntas · ${photos.size} fotos · ${report.joints.count { it.result=="PENDIENTE" }} juntas pendientes",
                                 color=palette.muted,fontSize=12.sp)
                             Spacer(Modifier.height(9.dp))
+                            val warnings=remember(report,photos) {
+                                VtReportChecks.warnings(report,photos)
+                            }
+                            if (warnings.isNotEmpty()) {
+                                Surface(
+                                    color=palette.surface,
+                                    shape=RoundedCornerShape(12.dp),
+                                    border=BorderStroke(1.dp,palette.border)
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                                        Text("Revisiones pendientes: ${warnings.size}",
+                                            color=palette.text,fontSize=13.sp,
+                                            fontWeight=FontWeight.Bold)
+                                        warnings.forEach { warning ->
+                                            Text("• $warning",color=palette.muted,fontSize=11.sp)
+                                        }
+                                        Text("Puedes exportar un borrador, pero estas advertencias no equivalen a una aprobación técnica.",
+                                            color=palette.muted,fontSize=10.sp)
+                                    }
+                                }
+                                Spacer(Modifier.height(9.dp))
+                            }
                             Text("El documento incorpora todas las juntas, observaciones y evidencias disponibles. Aumenta el número de páginas automáticamente.",
                                 color=palette.muted,fontSize=11.sp)
                             Spacer(Modifier.height(10.dp))
@@ -273,6 +323,7 @@ fun VtReportEditorScreen(
 private fun VtGeneralFields(
     report: VtReport,palette: LegacyPalette,onUpdate:(VtReport)->Unit
 ) {
+    var advanced by remember(report.folderId) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Datos generales",color=palette.text,fontWeight=FontWeight.Bold,fontSize=18.sp)
@@ -284,6 +335,19 @@ private fun VtGeneralFields(
         VtInput("Elaborado por",report.preparedBy){onUpdate(report.copy(preparedBy=it))}
         VtInput("Cliente",report.client){onUpdate(report.copy(client=it))}
         VtInput("Proyecto",report.project){onUpdate(report.copy(project=it))}
+        Spacer(Modifier.height(8.dp))
+        Text("Norma y criterio de aceptación",color=palette.text,fontWeight=FontWeight.Bold,fontSize=15.sp)
+        VtInput("Norma de referencia",report.norm){onUpdate(report.copy(norm=it))}
+        VtInput("Criterio de aceptación aplicable",report.acceptanceCriteria){
+            onUpdate(report.copy(acceptanceCriteria=it))
+        }
+        TextButton(
+            onClick={advanced=!advanced},
+            modifier=Modifier.fillMaxWidth()
+        ) {
+            Text(if(advanced) "Ocultar parámetros adicionales ▲" else "Mostrar parámetros técnicos adicionales ▼")
+        }
+        if (advanced) {
         VtInput("Lugar del ensayo",report.testLocation){onUpdate(report.copy(testLocation=it))}
         VtInput("Contratista",report.contractor){onUpdate(report.copy(contractor=it))}
         VtInput("Fiscalizador",report.supervisor){onUpdate(report.copy(supervisor=it))}
@@ -291,10 +355,6 @@ private fun VtGeneralFields(
         VtInput("Soldadores y estampas",report.welders){onUpdate(report.copy(welders=it))}
         Spacer(Modifier.height(8.dp))
         Text("Parámetros técnicos",color=palette.text,fontWeight=FontWeight.Bold,fontSize=16.sp)
-        VtInput("Norma de referencia",report.norm){onUpdate(report.copy(norm=it))}
-        VtInput("Criterio de aceptación aplicable",report.acceptanceCriteria){
-            onUpdate(report.copy(acceptanceCriteria=it))
-        }
         VtInput("Técnica de inspección",report.technique){onUpdate(report.copy(technique=it))}
         VtInput("Equipos / herramientas",report.equipment){onUpdate(report.copy(equipment=it))}
         VtInput("Iluminación",report.illumination){onUpdate(report.copy(illumination=it))}
@@ -303,6 +363,7 @@ private fun VtGeneralFields(
         VtInput("Lote",report.batch){onUpdate(report.copy(batch=it))}
         VtInput("Proceso de soldadura",report.process){onUpdate(report.copy(process=it))}
         VtInput("WPS",report.wps){onUpdate(report.copy(wps=it))}
+        }
         Spacer(Modifier.height(8.dp))
         Text("Observaciones y firmas",color=palette.text,fontWeight=FontWeight.Bold,fontSize=16.sp)
         VtInput("Observación general",report.generalNotes,true){
@@ -318,12 +379,16 @@ private fun VtGeneralFields(
 
 @Composable
 private fun VtInput(
-    label:String,value:String,multiline:Boolean=false,onChange:(String)->Unit
+    label:String,value:String,multiline:Boolean=false,numeric:Boolean=false,onChange:(String)->Unit
 ) {
     OutlinedTextField(
         value=value,onValueChange=onChange,label={Text(label)},
         modifier=Modifier.fillMaxWidth(),
         singleLine=!multiline,minLines=if(multiline)3 else 1,
+        keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType=if(numeric) androidx.compose.ui.text.input.KeyboardType.Decimal
+                else androidx.compose.ui.text.input.KeyboardType.Text
+        ),
         textStyle=MaterialTheme.typography.bodyMedium
     )
 }
@@ -349,8 +414,8 @@ private fun VtJointEditDialog(
                     VtInput("Código de junta",draft.number){draft=draft.copy(number=it)}
                     VtInput("Elemento",draft.element){draft=draft.copy(element=it)}
                     VtInput("Tipo de junta (T, B, etc.)",draft.jointType){draft=draft.copy(jointType=it)}
-                    VtInput("Longitud total (m)",draft.totalLengthM){draft=draft.copy(totalLengthM=it)}
-                    VtInput("Longitud inspeccionada (m)",draft.inspectedLengthM){
+                    VtInput("Longitud total (m)",draft.totalLengthM,numeric=true){draft=draft.copy(totalLengthM=it)}
+                    VtInput("Longitud inspeccionada (m)",draft.inspectedLengthM,numeric=true){
                         draft=draft.copy(inspectedLengthM=it)
                     }
                     VtInput("Estampa del soldador",draft.welderStamp){draft=draft.copy(welderStamp=it)}

@@ -80,6 +80,39 @@ object VtEvidenceCollector {
     }
 }
 
+/** Advertencias editables: nunca sustituye la evaluación técnica del inspector. */
+object VtReportChecks {
+    fun warnings(report: VtReport, photos: List<VtEvidence>): List<String> = buildList {
+        if (report.number.isBlank()) add("Falta el número de informe.")
+        if (report.client.isBlank()) add("Falta el cliente.")
+        if (report.project.isBlank()) add("Falta el nombre del proyecto.")
+        if (report.norm.isBlank() || report.acceptanceCriteria.isBlank()) {
+            add("Revisa la norma y los criterios de aceptación.")
+        }
+        if (report.joints.isEmpty()) add("Todavía no se han registrado juntas.")
+        val pending=report.joints.count { it.result=="PENDIENTE" }
+        if (pending>0) add("$pending junta(s) sin decisión del inspector.")
+        val duplicates=report.joints.map { it.number.trim().uppercase(Locale.ROOT) }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }.eachCount().filterValues { it>1 }.keys
+        if (duplicates.isNotEmpty()) add("Códigos de junta repetidos: ${duplicates.take(5).joinToString()}.")
+        val invalidLength=report.joints.count { joint ->
+            val total=joint.totalLengthM.trim().replace(',', '.').toDoubleOrNull()
+            val tested=joint.inspectedLengthM.trim().replace(',', '.').toDoubleOrNull()
+            (joint.totalLengthM.isNotBlank() && (total==null || total<=0.0)) ||
+            (joint.inspectedLengthM.isNotBlank() && (tested==null || tested<0.0)) ||
+            (total!=null && tested!=null && tested>total)
+        }
+        if (invalidLength>0) add("$invalidLength junta(s) con longitudes inválidas o inspeccionadas mayores a la longitud total.")
+        if (photos.isEmpty()) add("Aún no hay evidencias fotográficas.")
+        val missingPhotos=photos.count { photo ->
+            val file=File(photo.path)
+            !file.isFile || file.length()<=0L
+        }
+        if (missingPhotos>0) add("$missingPhotos fotografía(s) no están disponibles en el almacenamiento.")
+    }
+}
+
 class VtReportStore(context: Context) {
     private val file = File(context.filesDir, "vt_visual_reports.json")
     private val backup = File(context.filesDir, "vt_visual_reports.backup.json")
