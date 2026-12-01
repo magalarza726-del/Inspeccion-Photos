@@ -9,246 +9,260 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import java.io.File
 import java.io.FileOutputStream
-import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.min
 
-/**
- * FORMATO OFICIAL VT
- *
- * Las primeras dos páginas son A4 vertical y preservan la geometría,
- * nomenclatura, casillas, columnas, bordes, encabezados, logos y diagramas
- * del Excel original (celdas A1:AJ138). Se rellenan únicamente sus campos.
- * Las fotografías se anexan desde la tercera página, sin redistribuir las dos
- * páginas oficiales. La cantidad de evidencias no se limita.
+/** Informe VT: formato Excel oficial fijo en las dos primeras páginas.
+ * Anexo fotográfico de 2+3 imágenes y última página de observaciones/firmas.
+ * Fotos originales a resolución acotada para no agotar RAM del teléfono.
  */
 object VtReportExporter {
-    private const val PAGE_W = VtOfficialTemplateRenderer.PAGE_W
-    private const val PAGE_H = VtOfficialTemplateRenderer.PAGE_H
-    private const val MARGIN = 18f
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK
-        style = Paint.Style.STROKE
-        strokeWidth = .75f
+    private const val W=595
+    private const val H=842
+    private const val L=21f
+    private const val R=574f
+    private val border=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color=Color.BLACK;style=Paint.Style.STROKE;strokeWidth=.65f
     }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK
-        textSize = 8.5f
+    private val grid=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color=Color.rgb(232,232,232);strokeWidth=.35f
     }
-    private val heading = Paint(textPaint).apply {
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
-        textSize = 10f
+    private val regular=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color=Color.BLACK;textSize=8.2f
     }
-    private class PreviewComplete : RuntimeException()
-
-    fun createPdf(
-        context: Context,
-        folder: Inspection,
-        report: VtReport,
-        companyName: String = "",
-        logoPath: String = "",
-        maxPreviewPages: Int? = null
-    ): File {
-        val photos = VtEvidenceCollector.collect(folder)
-        val overflowJoints = report.joints.drop(14)
-        val overflowRows = if (overflowJoints.isEmpty()) 0 else
-            ceil(overflowJoints.size / 20.0).toInt()
-        val photoPages = if (photos.isEmpty()) 0 else ceil(photos.size / 4.0).toInt()
-        // El espacio original de una celda o pie de foto puede ser demasiado
-        // pequeño; preservar siempre el texto COMPLETO en el anexo.
-        val allObservations = buildList {
-            if (report.generalNotes.isNotBlank()) {
-                add("OBSERVACIÓN GENERAL: ${report.generalNotes}")
+    private val bold=Paint(regular).apply {
+        typeface=Typeface.create(Typeface.DEFAULT,Typeface.BOLD)
+    }
+    private val title=Paint(bold).apply {
+        textSize=10.5f;textAlign=Paint.Align.CENTER
+    }
+    private class PreviewEnd:RuntimeException()
+    private fun fit(c:Canvas,text:String,x:Float,y:Float,width:Float,style:Paint) {
+        val p=Paint(style)
+        val t=text.replace('\n',' ').ifBlank{" "}
+        if(p.measureText(t)>width && width>0f) {
+            p.textSize *= (width/p.measureText(t)).coerceIn(.55f,1f)
+        }
+        var end=t.length
+        while(end>0&&p.measureText(t.take(end))>width)end--
+        c.drawText(if(end==t.length)t else t.take(end.coerceAtLeast(0)-1.coerceAtMost(end))+"…",
+            x,y,p)
+    }
+    private fun grid(c:Canvas,fromY:Float,toY:Float) {
+        var x=L
+        while(x<R) { c.drawLine(x,fromY,x,toY,grid);x+=14f }
+        var y=fromY
+        while(y<toY) { c.drawLine(L,y,R,y,grid);y+=14f }
+    }
+    private fun label(c:Canvas,text:String,x:Float,y:Float,max:Float) {
+        fit(c,text,x,y,max,regular)
+    }
+    private fun image(c:Canvas,e:VtEvidence,report:VtReport,
+        x:Float,y:Float,w:Float,h:Float,index:Int) {
+        val photo=e.photo
+        val joint=report.joints.firstOrNull {
+            it.id==(report.photoJointIds[e.key]?:report.photoJointIds[e.path])
+        }
+        val line1=listOfNotNull(joint?.number?.takeIf{it.isNotBlank()},photo.name)
+            .joinToString(" · ")
+        val top=y+17f
+        val height=h-40f
+        // Fotos completas: nunca recortar bordes ni deformar la relación de aspecto.
+        val f=File(e.path)
+        runCatching {
+            val bmp=ImageOrientationUtils.decodeOrientedBitmap(f,900)
+            if(bmp!=null) {
+                try {
+                    val ratio=min((w-5f)/bmp.width.toFloat(),height/bmp.height.toFloat())
+                    val bw=bmp.width*ratio
+                    val bh=bmp.height*ratio
+                    c.drawBitmap(bmp,null,RectF(x+(w-bw)/2f,top+(height-bh)/2f,
+                        x+(w+bw)/2f,top+(height+bh)/2f),Paint(Paint.FILTER_BITMAP_FLAG))
+                }finally{bmp.recycle()}
             }
-            report.joints.forEach {
-                if (it.observations.isNotBlank()) add("${it.number}: ${it.observations}")
+        }
+        label(c,line1,x+3f,y+11f,w-6f)
+        label(c,photo.observation.replace('\n',' '),x+3f,y+h-8f,w-6f)
+    }
+    private fun header(context:Context,c:Canvas,r:VtReport,page:Int,total:Int,text:String) {
+        VtOfficialTemplateRenderer.draw(context,c,1,r,page,total,headerOnly=true)
+        c.drawRect(L,251f,R,292f,border)
+        // El encabezado del anexo sigue siendo el del Excel, sin portada adicional.
+        val words=text.split(" ")
+        val first=words.take((words.size+1)/2).joinToString(" ")
+        val last=words.drop((words.size+1)/2).joinToString(" ")
+        fit(c,first,W/2f,266f,R-L-15f,title)
+        fit(c,last,W/2f,281f,R-L-15f,title)
+    }
+    private fun wrap(text:String,max:Int):List<String> {
+        val lines=mutableListOf<String>()
+        for(paragraph in text.replace("\r","").split('\n')){
+            var current=paragraph.trim()
+            if(current.isBlank()){lines.add("");continue}
+            while(current.length>max){
+                val split=current.take(max).lastIndexOf(' ').takeIf{it>0}?:max
+                lines.add(current.take(split))
+                current=current.drop(split).trimStart()
             }
-            photos.forEach {
-                if (it.photo.observation.isNotBlank()) {
-                    add("${it.photo.name} · ${it.folderPath}: ${it.photo.observation}")
+            lines.add(current)
+        }
+        return lines
+    }
+    private fun photoLayout(c:Canvas,items:List<VtEvidence>,report:VtReport,closing:Boolean) {
+        grid(c,294f,if(closing)493f else 808f)
+        val count=items.size
+        if(closing){
+            if(count<=3) {
+                val width=171f
+                val gap=13f
+                val total=count*width+(count-1).coerceAtLeast(0)*gap
+                val start=(W-total)/2f
+                items.forEachIndexed{ i,e -> image(c,e,report,start+i*(width+gap),307f,width,173f,i)}
+            }else{
+                // Última página excepcional con 4 fotos: dos filas compactas.
+                items.forEachIndexed { i,e ->
+                    image(c,e,report,61f+(i%2)*260f,301f+(i/2)*92f,208f,91f,i)
                 }
             }
+            return
         }
-        val observationChunks = allObservations.flatMap { item ->
-            wrap(item, 110)
+        // Páginas normales de recolección: DOS arriba y TRES abajo.
+        val upper=items.take(2)
+        val lower=items.drop(2)
+        val upW=194f
+        val upGap=45f
+        val upX=(W-(upW*2+upGap))/2f
+        upper.forEachIndexed { i,e ->
+            image(c,e,report,upX+i*(upW+upGap),313f,upW,196f,i)
         }
-        val observationsPages = if (observationChunks.isEmpty()) 0
-            else ceil(observationChunks.size / 49.0).toInt()
-        val totalPages = 2 + photoPages + overflowRows + observationsPages
-
-        val outDir=File(context.cacheDir, "exports").apply { mkdirs() }
-        val filename="VT_${report.number.ifBlank { folder.name }.replace(Regex("[^A-Za-z0-9._-]"),"_").take(45)}_${System.currentTimeMillis()}.pdf"
-        val output=File(outDir,filename)
-        val document=PdfDocument()
-        var index=0
-        fun next(): PdfDocument.Page {
-            if (maxPreviewPages != null && index >= maxPreviewPages.coerceAtLeast(1)) {
-                throw PreviewComplete()
+        val lowW=167f
+        val lowGap=20f
+        val lowX=(W-(3*lowW+2*lowGap))/2f
+        lower.forEachIndexed { i,e ->
+            image(c,e,report,lowX+i*(lowW+lowGap),555f,lowW,210f,i+2)
+        }
+    }
+    private fun notesAndSignatures(c:Canvas,r:VtReport,notes:List<String>) {
+        c.drawRect(L,491f,R,656f,border)
+        c.drawLine(L,508f,R,508f,border)
+        c.drawText("OBSERVACIONES:",L+3f,504f,bold)
+        notes.take(13).forEachIndexed { i,t ->
+            fit(c,t,L+10f,520f+i*10f,R-L-20f,regular)
+        }
+        val top=664f
+        val sectionWidth=(R-L)/3f
+        val labels=listOf("INSPECCIONADO POR:","REVISADO POR:","APROBADO POR:")
+        val people=listOf(r.inspectedBy,r.reviewedBy,r.approvedBy)
+        for(i in 0..2){
+            val x=L+i*sectionWidth
+            c.drawRect(x,top,x+sectionWidth,818f,border)
+            c.drawLine(x,top+18f,x+sectionWidth,top+18f,border)
+            c.drawText(labels[i],x+3f,top+13f,bold)
+            // Casilla libre para firma original; los datos van en el pie.
+            c.drawLine(x,top+114f,x+sectionWidth,top+114f,border)
+            fit(c,people[i],x+3f,top+125f,sectionWidth-6f,bold)
+            label(c,"Fecha: ${r.reportDate}",x+3f,top+143f,sectionWidth-6f)
+        }
+    }
+    fun createPdf(context:Context,folder:Inspection,report:VtReport,
+        companyName:String="",logoPath:String="",maxPreviewPages:Int?=null):File {
+        val photos=VtEvidenceCollector.collect(folder)
+        val closingCount=if(photos.size<=4)photos.size else 3
+        val openPhotos=photos.dropLast(closingCount)
+        val separatePages=if(openPhotos.isEmpty())0 else ceil(openPhotos.size/5.0).toInt()
+        val chunks=if(separatePages==0)emptyList() else buildList {
+            var from=0
+            repeat(separatePages){i->
+                val size=openPhotos.size/separatePages+
+                    if(i<openPhotos.size%separatePages)1 else 0
+                add(openPhotos.subList(from,from+size));from+=size
             }
-            index++
-            return document.startPage(PdfDocument.PageInfo.Builder(PAGE_W,PAGE_H,index).create())
         }
-        fun finish(page: PdfDocument.Page) { document.finishPage(page) }
-        fun pageHeader(canvas: Canvas, name: String) {
-            // Encabezado original de Excel, con sus logos y los mismos campos.
-            VtOfficialTemplateRenderer.draw(
-                context,canvas,1,report,index,totalPages,headerOnly=true
-            )
-            val titleY=262f
-            canvas.drawRect(MARGIN,titleY,PAGE_W-MARGIN,titleY+31f,linePaint)
-            canvas.drawText(name, PAGE_W/2f,titleY+19f,heading)
+        val evidenceNotes=buildList {
+            if(report.generalNotes.isNotBlank())addAll(wrap(report.generalNotes,104))
+            report.joints.filter{it.observations.isNotBlank()}.forEach {
+                addAll(wrap("• ${it.number}: ${it.observations}",104))
+            }
+            photos.filter{it.photo.observation.isNotBlank()}.forEach{
+                addAll(wrap("• ${it.photo.name}: ${it.photo.observation}",104))
+            }
         }
+        val closeNotes=evidenceNotes.takeLast(13)
+        val extras=evidenceNotes.dropLast(13)
+        val notePages=if(extras.isEmpty())0 else ceil(extras.size/47.0).toInt()
+        val extraJoints=report.joints.drop(14)
+        val jointPages=if(extraJoints.isEmpty())0 else ceil(extraJoints.size/19.0).toInt()
+        val total=2+jointPages+chunks.size+notePages+1
 
-        try {
-            try {
-                repeat(2) { p ->
+        val dest=File(File(context.cacheDir,"exports").apply{mkdirs()},
+            "VT_${report.number.ifBlank{folder.name}.replace(Regex("[^A-Za-z0-9._-]"),"_").take(44)}_${System.currentTimeMillis()}.pdf")
+        val doc=PdfDocument()
+        var n=0
+        fun next():PdfDocument.Page {
+            if(maxPreviewPages!=null&&n>=maxPreviewPages.coerceAtLeast(1))throw PreviewEnd()
+            n++
+            return doc.startPage(PdfDocument.PageInfo.Builder(W,H,n).create())
+        }
+        try{
+            try{
+                repeat(2){i->
                     val page=next()
-                    VtOfficialTemplateRenderer.draw(context,page.canvas,p,report,index,totalPages)
-                    finish(page)
+                    VtOfficialTemplateRenderer.draw(context,page.canvas,i,report,n,total)
+                    doc.finishPage(page)
                 }
-                // Las fotografías empiezan inmediatamente después de la página 2,
-                // tal como en el Excel oficial. No se agrega una portada diferente.
-                photos.chunked(4).forEach { items ->
-                    val page=next()
-                    val c=page.canvas
-                    pageHeader(c,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA")
-                    val gap=13f
-                    val itemW=(PAGE_W-2*MARGIN-gap)/2
-                    val itemH=234f
-                    for ((n, evidence) in items.withIndex()) {
-                        val x=MARGIN+(n%2)*(itemW+gap)
-                        val y=304f+(n/2)*252f
-                        val rect=RectF(x,y,x+itemW,y+itemH)
-                        c.drawRect(rect,linePaint)
-                        val title=buildString {
-                            append(evidence.photo.name)
-                            val joint=report.joints.firstOrNull {
-                                it.id == (report.photoJointIds[evidence.key]
-                                    ?: report.photoJointIds[evidence.path])
-                            }
-                            if (joint != null) append(" · ${joint.number} · ${joint.element}")
-                        }
-                        val titleFont=Paint(textPaint).apply {
-                            textSize=7.5f
-                            typeface=Typeface.create(Typeface.DEFAULT,Typeface.BOLD)
-                        }
-                        drawFitted(c,title,x+6f,y+13f,itemW-12f,titleFont)
-                        val img=RectF(x+6f,y+20f,x+itemW-6f,y+itemH-36f)
-                        runCatching {
-                            val bitmap=ImageOrientationUtils.decodeOrientedBitmap(
-                                File(evidence.path),1200
-                            )
-                            if (bitmap != null) {
-                                val ratio=min(img.width()/bitmap.width,img.height()/bitmap.height)
-                                val w=bitmap.width*ratio
-                                val h=bitmap.height*ratio
-                                val target=RectF(
-                                    img.centerX()-w/2f,img.centerY()-h/2f,
-                                    img.centerX()+w/2f,img.centerY()+h/2f
-                                )
-                                c.drawBitmap(bitmap,null,target,Paint(Paint.FILTER_BITMAP_FLAG))
-                                bitmap.recycle()
-                            } else {
-                                c.drawText("Fotografía no disponible",img.left+8f,img.centerY(),textPaint)
-                            }
-                        }.onFailure {
-                            c.drawText("Fotografía no disponible",img.left+8f,img.centerY(),textPaint)
-                        }
-                        drawFitted(c,evidence.folderPath,x+6f,y+itemH-23f,itemW-12f,textPaint)
-                        val observation=evidence.photo.observation.replace('\n',' ')
-                        drawFitted(c,observation,x+6f,y+itemH-10f,itemW-12f,textPaint)
-                    }
-                    finish(page)
-                }
-                // Continuación de los mismos campos de la tabla oficial para
-                // inspecciones que superan las 14 juntas de la primera página.
-                overflowJoints.chunked(20).forEachIndexed { part, block ->
-                    val page=next()
-                    val c=page.canvas
-                    pageHeader(c,"DATOS DE INTERPRETACIÓN DE ELEMENTOS INSPECCIONADOS")
-                    val headers=listOf("JUNTA","ELEMENTOS","TIPO DE JUNTA","LONG TOTAL",
-                        "LONG ENSAYO","ESTAMPA","EVALUACIÓN","DEFECTO",
-                        "REPARAR","ACEPTAR","RE-INSPECCIÓN","OBSERVACIONES")
-                    val widths=floatArrayOf(35f,50f,71f,36f,42f,43f,50f,36f,37f,37f,50f,72f)
-                    val sum=widths.sum()
-                    val ratio=(PAGE_W-2*MARGIN)/sum
-                    var x=MARGIN
-                    headers.forEachIndexed { n,label ->
-                        val w=widths[n]*ratio
-                        c.drawRect(x,304f,x+w,340f,linePaint)
-                        drawFitted(c,label,x+2f,324f,w-4f,Paint(heading).apply {
-                            textAlign=Paint.Align.LEFT
-                            textSize=6.3f
-                        })
+                extraJoints.chunked(19).forEach { sub ->
+                    val page=next();val c=page.canvas
+                    header(context,c,report,n,total,"DATOS DE INTERPRETACIÓN DE ELEMENTOS INSPECCIONADOS")
+                    val colW=listOf(39f,69f,79f,43f,43f,47f,47f,42f,43f,48f,53f)
+                    val sum=colW.sum()
+                    val scale=(R-L)/sum
+                    val names=listOf("JUNTA","ELEMENTOS","TIPO DE JUNTA","LONG.TOTAL","LONG.VT",
+                        "ESTAMPA","EVALUACIÓN","DEFECTO","REPARAR","ACEPTAR","OBSERV.")
+                    var x=L
+                    names.forEachIndexed{idx,v ->
+                        val w=colW[idx]*scale
+                        c.drawRect(x,300f,x+w,334f,border)
+                        fit(c,v,x+2f,323f,w-3f,bold)
                         x+=w
                     }
-                    block.forEachIndexed { row,j ->
-                        val y=340f+row*23f
-                        val values=listOf(j.number,j.element,j.jointType,
-                            j.totalLengthM,j.inspectedLengthM,j.welderStamp,j.evaluation,
-                            j.defect,if(j.result=="REPARAR")"√" else "−",
-                            if(j.result=="ACEPTAR")"OK" else "−",
-                            j.reinspection,j.observations)
-                        var xx=MARGIN
-                        values.forEachIndexed { n,v ->
-                            val w=widths[n]*ratio
-                            c.drawRect(xx,y,xx+w,y+23f,linePaint)
-                            drawFitted(c,v,xx+2f,y+14f,w-4f,Paint(textPaint).apply {
-                                textSize=6.5f
-                            })
-                            xx+=w
+                    sub.forEachIndexed{row,j->
+                        val yy=334f+row*23f;x=L
+                        val values=listOf(j.number,j.element,j.jointType,j.totalLengthM,
+                            j.inspectedLengthM,j.welderStamp,j.evaluation,j.defect,
+                            if(j.result=="REPARAR")"√" else "−",
+                            if(j.result=="ACEPTAR")"√" else "−",j.observations)
+                        values.forEachIndexed{idx,v->
+                            val w=colW[idx]*scale
+                            c.drawRect(x,yy,x+w,yy+23f,border)
+                            fit(c,v,x+2f,yy+13f,w-3f,regular);x+=w
                         }
                     }
-                    finish(page)
+                    doc.finishPage(page)
                 }
-                // La observación completa se conserva cuando la leyenda
-                // de la foto o una celda oficial es demasiado pequeña.
-                observationChunks.chunked(49).forEach { block ->
-                    val page=next()
-                    val c=page.canvas
-                    pageHeader(c,"OBSERVACIONES")
-                    var yy=317f
-                    block.forEach { line ->
-                        c.drawText(line,MARGIN+4f,yy,textPaint)
-                        yy+=10f
-                    }
-                    finish(page)
+                chunks.forEach{items->
+                    val page=next();val c=page.canvas
+                    header(context,c,report,n,total,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA")
+                    photoLayout(c,items,report,false)
+                    doc.finishPage(page)
                 }
-            } catch (_: PreviewComplete) {
-                // Detiene únicamente la vista previa sin recorrer todos los anexos.
+                extras.chunked(47).forEach{lines->
+                    val page=next();val c=page.canvas
+                    header(context,c,report,n,total,"OBSERVACIONES")
+                    c.drawRect(L,298f,R,815f,border)
+                    lines.forEachIndexed{i,t->fit(c,t,L+9f,315f+i*10f,R-L-18f,regular)}
+                    doc.finishPage(page)
+                }
+                val last=next();val c=last.canvas
+                header(context,c,report,n,total,
+                    "REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA")
+                photoLayout(c,photos.takeLast(closingCount),report,true)
+                notesAndSignatures(c,report,closeNotes)
+                doc.finishPage(last)
+            }catch(_:PreviewEnd) {
+                // La vista previa solo contiene las páginas ya representadas.
             }
-            FileOutputStream(output).use { document.writeTo(it) }
-        } finally { document.close() }
-        return output
-    }
-
-    private fun drawFitted(canvas: Canvas,text: String,x:Float,y:Float,maxWidth:Float,paint:Paint) {
-        val actual=text.ifBlank { " " }.replace('\n',' ')
-        val copy=Paint(paint)
-        val size=copy.textSize
-        if (copy.measureText(actual)>maxWidth) {
-            copy.textSize=(size*maxWidth/copy.measureText(actual)).coerceAtLeast(size*.65f)
-        }
-        val finalText=if (copy.measureText(actual)<=maxWidth) actual else {
-            var n=actual.length
-            while (n>0 && copy.measureText(actual.take(n)+"…")>maxWidth) n--
-            actual.take(n)+"…"
-        }
-        canvas.drawText(finalText,x,y,copy)
-    }
-
-    private fun wrap(value:String,maxCharacters:Int):List<String> {
-        val result=mutableListOf<String>()
-        for (line in value.replace("\r","").split("\n")) {
-            var rest=line.trim()
-            while (rest.length>maxCharacters) {
-                val split=rest.take(maxCharacters).lastIndexOf(' ').takeIf{it>0}?:maxCharacters
-                result.add(rest.take(split))
-                rest=rest.drop(split).trimStart()
-            }
-            result.add(rest)
-        }
-        return result
+            FileOutputStream(dest).use{doc.writeTo(it)}
+        } finally {doc.close()}
+        return dest
     }
 }
