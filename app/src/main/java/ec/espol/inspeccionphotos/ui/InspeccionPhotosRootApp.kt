@@ -1680,21 +1680,25 @@ fun InspeccionPhotosApp() {
                     rootSectionName=LegacyRootSection.FOLDERS.name
                     requestAddPhoto(folderId)
                 },
-                onShare={ data ->
+                onExport={ data, format ->
                     if (!vtReportExportBusy) {
                         vtReportExportBusy=true
                         scope.launch {
                             val output=withContext(Dispatchers.IO) {
                                 runCatching {
-                                    VtReportExporter.createPdf(
+                                    if (format=="xlsx") VtExcelExporter.createXlsx(
+                                        context=context, folder=target, report=data
+                                    ) else VtReportExporter.createPdf(
                                         context=context, folder=target,
                                         report=data, companyName=companyName, logoPath=pdfLogoPath
                                     )
                                 }
                             }
                             vtReportExportBusy=false
-                            output.onSuccess { pdf ->
-                                ExportUtils.shareFile(context,pdf,"application/pdf")
+                            output.onSuccess { file ->
+                                ExportUtils.shareFile(context,file,
+                                    if (format=="xlsx") "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                    else "application/pdf")
                             }.onFailure {
                                 Toast.makeText(context,
                                     "No se pudo generar el informe VT: ${it.message}",

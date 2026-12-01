@@ -36,7 +36,7 @@ fun VtReportEditorScreen(
     logoPath: String,
     onDismiss: () -> Unit,
     onTakePhoto: () -> Unit,
-    onShare: (VtReport) -> Unit
+    onExport: (VtReport, String) -> Unit
 ) {
     var report by remember(folder.id) {
         val loaded = store.load(folder.id) ?: store.fresh(folder,companyName)
@@ -44,6 +44,7 @@ fun VtReportEditorScreen(
     }
     var saveError by remember(folder.id) { mutableStateOf<String?>(null) }
     var tab by remember(folder.id) { mutableStateOf("Datos") }
+    var exportMenuExpanded by remember { mutableStateOf(false) }
     var editingJointId by remember { mutableStateOf<String?>(null) }
     var assigningPhotoKey by remember { mutableStateOf<String?>(null) }
     var confirmRemoveId by remember { mutableStateOf<String?>(null) }
@@ -82,8 +83,23 @@ fun VtReportEditorScreen(
                         Text(folder.name,color=palette.muted,fontSize=11.sp,maxLines=1,
                             overflow=TextOverflow.Ellipsis)
                     }
-                    FilledTonalButton(onClick={saveThen { onShare(report) }}) {
-                        Text("Compartir PDF",fontSize=12.sp)
+                    Box {
+                        FilledTonalButton(onClick={exportMenuExpanded=true}) {
+                            Text("Exportar ▾",fontSize=12.sp)
+                        }
+                        DropdownMenu(expanded=exportMenuExpanded,
+                            onDismissRequest={exportMenuExpanded=false}) {
+                            DropdownMenuItem(text={Text("Compartir PDF")},
+                                onClick={
+                                    exportMenuExpanded=false
+                                    saveThen { onExport(report,"pdf") }
+                                })
+                            DropdownMenuItem(text={Text("Compartir Excel (.xlsx)")},
+                                onClick={
+                                    exportMenuExpanded=false
+                                    saveThen { onExport(report,"xlsx") }
+                                })
+                        }
                     }
                 }
                 saveError?.let { message ->
@@ -100,9 +116,52 @@ fun VtReportEditorScreen(
                     }
                 }
                 when(tab) {
-                    "Datos" -> VtOfficialFieldsScreen(
-                        report=report, palette=palette, onUpdate={report=it}
-                    )
+                    "Datos" -> Column(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=5.dp),
+                            horizontalArrangement=Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick={
+                                    runCatching { store.saveDefaults(report) }.onSuccess {
+                                        android.widget.Toast.makeText(context,
+                                            "Datos predeterminados VT guardados",
+                                            android.widget.Toast.LENGTH_SHORT).show()
+                                    }.onFailure { saveError=it.message }
+                                },
+                                modifier=Modifier.weight(1f)
+                            ) { Text("Guardar predeterminados",fontSize=11.sp) }
+                            OutlinedButton(
+                                onClick={
+                                    store.loadDefaults()?.let { d ->
+                                        report=report.copy(
+                                            preparedBy=d.preparedBy,client=d.client,
+                                            contractor=d.contractor,supervisor=d.supervisor,
+                                            welders=d.welders,material=d.material,
+                                            batch=d.batch,process=d.process,wps=d.wps,
+                                            norm=d.norm,acceptanceCriteria=d.acceptanceCriteria,
+                                            technique=d.technique,equipment=d.equipment,
+                                            illumination=d.illumination,temperature=d.temperature,
+                                            inspectedBy=d.inspectedBy,reviewedBy=d.reviewedBy,
+                                            approvedBy=d.approvedBy,
+                                            officialCells=report.officialCells+d.officialCells
+                                        )
+                                        android.widget.Toast.makeText(context,
+                                            "Predeterminados aplicados",
+                                            android.widget.Toast.LENGTH_SHORT).show()
+                                    } ?: android.widget.Toast.makeText(context,
+                                        "Todavía no hay datos predeterminados",
+                                        android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                                modifier=Modifier.weight(1f)
+                            ) { Text("Aplicar predeterminados",fontSize=11.sp) }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            VtOfficialFieldsScreen(
+                                report=report,palette=palette,onUpdate={report=it}
+                            )
+                        }
+                    }
                     "Juntas" -> {
                         Column(Modifier.fillMaxSize().padding(12.dp)) {
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -266,10 +325,17 @@ fun VtReportEditorScreen(
                             Text("Las primeras dos páginas conservan el Excel oficial; las fotografías y sus observaciones se añaden a continuación sin modificar el formato.",
                                 color=palette.muted,fontSize=11.sp)
                             Spacer(Modifier.height(10.dp))
-                            Button(
-                                modifier=Modifier.fillMaxWidth(),
-                                onClick={saveThen { onShare(report) }}
-                            ){Text("Generar y compartir informe VT completo")}
+                            Row(Modifier.fillMaxWidth(),
+                                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    modifier=Modifier.weight(1f),
+                                    onClick={saveThen { onExport(report,"pdf") }}
+                                ) { Text("Exportar PDF") }
+                                OutlinedButton(
+                                    modifier=Modifier.weight(1f),
+                                    onClick={saveThen { onExport(report,"xlsx") }}
+                                ) { Text("Exportar Excel") }
+                            }
                             Spacer(Modifier.height(15.dp))
                             Text("Vista previa del PDF real (primeras 3 páginas, sin cargar todo el archivo)",
                                 color=palette.text,fontWeight=FontWeight.SemiBold)
