@@ -297,7 +297,7 @@ object VtExcelExporter {
                     report.officialCells["AG17"].orEmpty()).joinToString(" / "))
             headerLine(15,"REFERENCIA:",report.reference)
             val displayTitle=if(heading.startsWith("REPORTE FOTOGRÁFICO:"))
-                "REPORTE FOTOGRÁFICO: INSPECCIÓN\\nVISUAL DE SOLDADURA"
+                "REPORTE FOTOGRÁFICO: INSPECCIÓN\nVISUAL DE SOLDADURA"
                 else heading
             set(start+17,1,displayTitle,annexTitleStyle)
             merge(1,start+17,15,start+18)
