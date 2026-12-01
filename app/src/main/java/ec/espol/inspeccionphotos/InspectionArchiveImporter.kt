@@ -74,6 +74,11 @@ class InspectionArchiveImporter(private val context: Context) {
         val newId = UUID.randomUUID().toString()
         json.optString("id").takeIf { it.isNotBlank() }?.let { folderIdMap[it] = newId }
         val photosJson = json.optJSONArray("photos") ?: JSONArray()
+        // Indexar una vez; listFiles() para cada foto era O(n²) con miles de evidencias.
+        val fileByOrder = photoDirectory.listFiles()
+            ?.filter { it.isFile }
+            ?.associateBy { it.name.substringBefore('_') }
+            .orEmpty()
         val photos = buildList {
             val objects = (0 until photosJson.length())
                 .mapNotNull { photosJson.optJSONObject(it) }
@@ -81,7 +86,7 @@ class InspectionArchiveImporter(private val context: Context) {
             objects.forEachIndexed { fallbackIndex, photoJson ->
                 val order = photoJson.optInt("order", fallbackIndex)
                 val prefix = "%04d_".format(order + 1)
-                val source = photoDirectory.listFiles()?.firstOrNull { it.isFile && it.name.startsWith(prefix) }
+                val source = fileByOrder[prefix.removeSuffix("_")]
                     ?: return@forEachIndexed
                 val displayName = photoJson.optString("name").ifBlank { source.name.removePrefix(prefix) }
                 val destination = uniqueDestination(mediaStore.photosDir(newId), displayName, source.extension.ifBlank { "jpg" })
