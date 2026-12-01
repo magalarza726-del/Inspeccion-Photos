@@ -86,7 +86,8 @@ object VtExcelExporter {
         /** Embebe la imagen con márgenes blancos calculados para el marco Excel.
          * Así nunca se estira ni recorta la fotografía en el archivo XLSX.
          */
-        fun stageContained(source:File,slotCols:Int,slotRows:Int):File? = runCatching {
+        fun stageContained(source:File,slotCols:Int,slotRows:Int,
+                           framePhoto:Boolean=false):File? = runCatching {
             val bitmap=ImageOrientationUtils.decodeOrientedBitmap(source,1000)
                 ?: return@runCatching null
             try {
@@ -99,13 +100,28 @@ object VtExcelExporter {
                 try {
                     val canvas=android.graphics.Canvas(sheet)
                     canvas.drawColor(android.graphics.Color.WHITE)
-                    val scale=minOf(width.toFloat()/bitmap.width,
-                        height.toFloat()/bitmap.height)
-                    val bw=bitmap.width*scale
-                    val bh=bitmap.height*scale
-                    canvas.drawBitmap(bitmap,null,android.graphics.RectF(
-                        (width-bw)/2f,(height-bh)/2f,(width+bw)/2f,(height+bh)/2f
-                    ),android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                    // Preparación "contain": la imagen NO ocupa las zonas blancas
+                    // del slot cuando la relación de aspecto es diferente.
+                    val fitted=VtPhotoGeometry.contain(0f,0f,width.toFloat(),
+                        height.toFloat(),bitmap.width,bitmap.height)
+                    val actual=android.graphics.RectF(
+                        fitted.left,fitted.top,fitted.right,fitted.bottom)
+                    canvas.drawBitmap(bitmap,null,actual,
+                        android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                    if(framePhoto) {
+                        // El trazo es parte de la imagen exportada, pegado al
+                        // contorno real de la foto, y no al marco de celdas.
+                        val stroke=3f
+                        val half=stroke/2f
+                        val photoBorder=android.graphics.Paint(
+                            android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color=android.graphics.Color.BLACK
+                            style=android.graphics.Paint.Style.STROKE
+                            strokeWidth=stroke
+                        }
+                        canvas.drawRect(actual.left+half,actual.top+half,
+                            actual.right-half,actual.bottom-half,photoBorder)
+                    }
                     val out=ByteArrayOutputStream()
                     check(sheet.compress(Bitmap.CompressFormat.JPEG,88,out))
                     stage(out.toByteArray())
@@ -323,8 +339,6 @@ object VtExcelExporter {
                 val imageTop=if(report.showPhotoNames)top+1 else top
                 val imageEnd=top+slotRows-3
                 val captionRow=top+slotRows-2
-                // Marco individual independiente del marco general opcional.
-                frames.add(VtFrameBox(2,left-1,imageTop-1,right,imageEnd,false))
                 if(report.showPhotoNames) {
                     set(top,left,photo.photo.name,2)
                     merge(left,top,right,top)
@@ -337,7 +351,7 @@ object VtExcelExporter {
                 set(captionRow,left,caption)
                 merge(left,captionRow,right,captionRow)
                 val stagedImage=stageContained(File(photo.path),right-left+1,
-                    imageEnd-imageTop+1)
+                    imageEnd-imageTop+1,framePhoto=true)
                 if(stagedImage!=null) {
                     pictures.add(Picture(2,left-1,imageTop-1,right,imageEnd,
                         stagedImage,if(report.showPhotoNames)

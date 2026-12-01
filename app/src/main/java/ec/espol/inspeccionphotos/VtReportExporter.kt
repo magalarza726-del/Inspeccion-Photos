@@ -77,16 +77,16 @@ object VtReportExporter {
             val bmp=ImageOrientationUtils.decodeOrientedBitmap(f,900)
             if(bmp!=null) {
                 try {
-                    val ratio=min((w-5f)/bmp.width.toFloat(),height/bmp.height.toFloat())
-                    val bw=bmp.width*ratio
-                    val bh=bmp.height*ratio
-                    c.drawBitmap(bmp,null,RectF(x+(w-bw)/2f,top+(height-bh)/2f,
-                        x+(w+bw)/2f,top+(height+bh)/2f),Paint(Paint.FILTER_BITMAP_FLAG))
+                    // El marco individual usa exactamente los píxeles visibles
+                    // de la foto, NO el slot o el espacio de las leyendas.
+                    val fitted=VtPhotoGeometry.contain(
+                        x+2.5f,top,w-5f,height,bmp.width,bmp.height)
+                    val imageRect=RectF(fitted.left,fitted.top,fitted.right,fitted.bottom)
+                    c.drawBitmap(bmp,null,imageRect,Paint(Paint.FILTER_BITMAP_FLAG))
+                    c.drawRect(imageRect,individualPhotoFrame)
                 }finally{bmp.recycle()}
             }
         }
-        // Marco individual ajustado al área de imagen; deja las leyendas fuera.
-        c.drawRect(x+2f,top-2f,x+w-2f,top+height+2f,individualPhotoFrame)
         if(line1.isNotBlank())label(c,line1,x+3f,y+11f,w-6f)
         if(observation.isNotBlank())label(c,observation,x+3f,y+h-7f,w-6f)
     }

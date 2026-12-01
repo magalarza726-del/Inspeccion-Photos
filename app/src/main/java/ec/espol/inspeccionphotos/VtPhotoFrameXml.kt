@@ -1,7 +1,7 @@
 package ec.espol.inspeccionphotos
 
-/** Rectángulos de los marcos fotográficos en coordenadas de celdas de Excel.
- * Los marcos son figuras DrawingML transparentes que no alteran las fotos.
+/** Marco general de la página en celdas Excel. Los bordes individuales
+ * se rasterizan pegados al contenido real de la foto (no al slot ni al texto).
  */
 internal data class VtFrameBox(
     val sheet:Int,val left:Int,val top:Int,val right:Int,val bottom:Int,
