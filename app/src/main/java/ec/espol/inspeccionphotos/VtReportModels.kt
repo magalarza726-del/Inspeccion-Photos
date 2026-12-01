@@ -183,12 +183,10 @@ class VtReportStore(context: Context) {
         readAll().optJSONObject(folderId)?.let(::fromJson)
     }.getOrNull()
 
-    @Synchronized fun save(report: VtReport) {
-        val all=readAll()
-        all.put(report.folderId,toJson(report.copy(updatedAt=System.currentTimeMillis())))
+    private fun writeAll(all: JSONObject) {
         val tmp=File(file.parentFile,"vt_visual_reports.tmp")
         tmp.writeText(all.toString())
-        // Una copia legible del estado anterior permite recuperarse de cortes de escritura.
+        // Mantener una copia buena anterior; ante corrupción no sobrescribirla.
         if (file.exists() && runCatching { JSONObject(file.readText()) }.isSuccess) {
             file.copyTo(backup, overwrite=true)
         }
@@ -198,21 +196,26 @@ class VtReportStore(context: Context) {
         }
     }
 
-    /** Se incluye en el ZIP del proyecto; no es una preferencia de la app. */
+    @Synchronized fun save(report: VtReport) {
+        val all=readAll()
+        all.put(report.folderId,toJson(report.copy(updatedAt=System.currentTimeMillis())))
+        writeAll(all)
+    }
+
     fun exportReport(folderId: String): String? =
         load(folderId)?.let { toJson(it).toString(2) }
 
-    /** Reconstruye el informe VT en la nueva carpeta importada, sin leer fotos del ZIP dos veces. */
     fun importReport(payload: String, destinationFolderId: String) {
         val restored=fromJson(JSONObject(payload)).copy(folderId=destinationFolderId)
         save(restored)
     }
 
-    /** Respaldo de todos los informes VT dentro de una jerarquía exportada. */
+    /** Exportación O(n): la base se lee una sola vez, aunque haya cientos de carpetas. */
     fun exportTree(root: Inspection): String? {
+        val all=readAll()
         val records=JSONArray()
         fun add(folder: Inspection) {
-            load(folder.id)?.let { records.put(toJson(it)) }
+            all.optJSONObject(folder.id)?.let { records.put(it) }
             folder.children.forEach(::add)
         }
         add(root)
@@ -224,39 +227,51 @@ class VtReportStore(context: Context) {
         }.toString(2)
     }
 
-    fun importTree(payload: String, folderIdMap: Map<String,String>) {
+    /** Restauración atómica de varios registros: no reescribir toda la base por carpeta. */
+    @Synchronized fun importTree(payload: String, folderIdMap: Map<String,String>) {
         val obj=JSONObject(payload)
         require(obj.optString("format")=="inspeccion-photos-vt-reports") {
             "El respaldo VT no tiene un formato compatible"
         }
         val reports=obj.optJSONArray("reports") ?: JSONArray()
+        val all=readAll()
+        var changed=false
         for (i in 0 until reports.length()) {
             val report=fromJson(reports.getJSONObject(i))
             val newId=folderIdMap[report.folderId] ?: continue
-            save(report.copy(folderId=newId))
+            all.put(newId,toJson(report.copy(folderId=newId)))
+            changed=true
         }
+        if (changed) writeAll(all)
     }
 
-    /** Duplica los datos VT cuando se copian las carpetas y sus evidencias. */
-    fun duplicateTree(source: Inspection, copy: Inspection) {
-        load(source.id)?.let { original ->
-            val mappedIds=mutableMapOf<String,String>()
-            fun visit(a: Inspection, b: Inspection) {
-                a.photos.zip(b.photos).forEach { (oldPhoto,newPhoto) ->
-                    mappedIds[oldPhoto.id] = newPhoto.id
+    /** Copiar todo el subárbol y remapear asociaciones una sola vez por operación. */
+    @Synchronized fun duplicateTree(source: Inspection, copy: Inspection) {
+        val all=readAll()
+        var changed=false
+        fun visit(a: Inspection, b: Inspection) {
+            all.optJSONObject(a.id)?.let { raw ->
+                val original=normalizeLinks(fromJson(raw),VtEvidenceCollector.collect(a))
+                val mappedIds=mutableMapOf<String,String>()
+                fun mapPhotos(from:Inspection,to:Inspection) {
+                    from.photos.zip(to.photos).forEach { (oldPhoto,newPhoto) ->
+                        mappedIds[oldPhoto.id] = newPhoto.id
+                    }
+                    from.children.zip(to.children).forEach { (oldChild,newChild) ->
+                        mapPhotos(oldChild,newChild)
+                    }
                 }
-                a.children.zip(b.children).forEach { (oldChild,newChild) ->
-                    visit(oldChild,newChild)
-                }
+                mapPhotos(a,b)
+                val links=original.photoJointIds.mapKeys { (id,_) -> mappedIds[id] ?: id }
+                all.put(b.id,toJson(original.copy(folderId=b.id,photoJointIds=links)))
+                changed=true
             }
-            visit(source,copy)
-            val newLinks=original.photoJointIds.mapKeys { (photoId, _) ->
-                mappedIds[photoId] ?: photoId
-            }
-            save(original.copy(folderId=copy.id, photoJointIds=newLinks))
+            a.children.zip(b.children).forEach { (oldChild,newChild) -> visit(oldChild,newChild) }
         }
-        source.children.zip(copy.children).forEach { (from,to) -> duplicateTree(from,to) }
+        visit(source,copy)
+        if (changed) writeAll(all)
     }
+
     /** Actualiza asociaciones antiguas basadas en rutas al ID estable de cada foto. */
     fun normalizeLinks(report: VtReport, evidence: List<VtEvidence>): VtReport {
         if (report.photoJointIds.isEmpty()) return report
