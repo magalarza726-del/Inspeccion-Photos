@@ -78,7 +78,7 @@ fun VtReportEditorScreen(
                 ) {
                     TextButton(onClick={saveThen(onDismiss)}) { Text("‹ Volver") }
                     Column(Modifier.weight(1f).padding(start=6.dp)) {
-                        Text("Inspección Visual VT",color=palette.text,fontWeight=FontWeight.Bold,fontSize=16.sp)
+                        Text("Inspección Visual VT · FORMATO OFICIAL",color=palette.text,fontWeight=FontWeight.Bold,fontSize=14.sp)
                         Text(folder.name,color=palette.muted,fontSize=11.sp,maxLines=1,
                             overflow=TextOverflow.Ellipsis)
                     }
@@ -100,7 +100,7 @@ fun VtReportEditorScreen(
                     }
                 }
                 when(tab) {
-                    "Datos" -> VtGeneralFields(
+                    "Datos" -> VtOfficialFieldsScreen(
                         report=report, palette=palette, onUpdate={report=it}
                     )
                     "Juntas" -> {
@@ -235,7 +235,7 @@ fun VtReportEditorScreen(
                     else -> {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                             .padding(14.dp)) {
-                            Text("Informe VT",color=palette.text,fontWeight=FontWeight.Bold,fontSize=19.sp)
+                            Text("Informe VT oficial · A4 vertical",color=palette.text,fontWeight=FontWeight.Bold,fontSize=18.sp)
                             Spacer(Modifier.height(7.dp))
                             Text("${report.joints.size} juntas · ${photos.size} fotos · ${report.joints.count { it.result=="PENDIENTE" }} juntas pendientes",
                                 color=palette.muted,fontSize=12.sp)
@@ -263,7 +263,7 @@ fun VtReportEditorScreen(
                                 }
                                 Spacer(Modifier.height(9.dp))
                             }
-                            Text("El documento incorpora todas las juntas, observaciones y evidencias disponibles. Aumenta el número de páginas automáticamente.",
+                            Text("Las primeras dos páginas conservan el Excel oficial; las fotografías y sus observaciones se añaden a continuación sin modificar el formato.",
                                 color=palette.muted,fontSize=11.sp)
                             Spacer(Modifier.height(10.dp))
                             Button(
