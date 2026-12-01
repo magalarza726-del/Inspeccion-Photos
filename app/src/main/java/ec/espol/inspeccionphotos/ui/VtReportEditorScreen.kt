@@ -1,0 +1,431 @@
+package ec.espol.inspeccionphotos.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import ec.espol.inspeccionphotos.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/**
+ * Nuevo flujo simple de Inspección Visual de Soldadura:
+ * Datos -> Juntas -> Evidencias (tomadas desde Cámara) -> Informe.
+ */
+@Composable
+fun VtReportEditorScreen(
+    folder: Inspection,
+    palette: LegacyPalette,
+    store: VtReportStore,
+    companyName: String,
+    logoPath: String,
+    onDismiss: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onShare: (VtReport) -> Unit
+) {
+    var report by remember(folder.id) {
+        mutableStateOf(store.load(folder.id) ?: store.fresh(folder,companyName))
+    }
+    var tab by remember(folder.id) { mutableStateOf("Datos") }
+    var editingJointId by remember { mutableStateOf<String?>(null) }
+    var assigningPhotoPath by remember { mutableStateOf<String?>(null) }
+    var confirmRemoveId by remember { mutableStateOf<String?>(null) }
+    val photos = remember(folder) { VtEvidenceCollector.collect(folder) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    LaunchedEffect(report) {
+        delay(400)
+        withContext(Dispatchers.IO) { store.save(report) }
+    }
+    fun update(transform: (VtReport) -> VtReport) { report = transform(report) }
+    val updateJoint: (VtJoint) -> Unit = { changed ->
+        update { it.copy(joints=it.joints.map { old -> if(old.id==changed.id) changed else old }) }
+    }
+    Dialog(onDismissRequest = {
+        store.save(report)
+        onDismiss()
+    },properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        Surface(Modifier.fillMaxSize(),color=palette.bg) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=6.dp),
+                    verticalAlignment=Alignment.CenterVertically
+                ) {
+                    TextButton(onClick={store.save(report);onDismiss()}) { Text("‹ Volver") }
+                    Column(Modifier.weight(1f).padding(start=6.dp)) {
+                        Text("Inspección Visual VT",color=palette.text,fontWeight=FontWeight.Bold,fontSize=16.sp)
+                        Text(folder.name,color=palette.muted,fontSize=11.sp,maxLines=1,
+                            overflow=TextOverflow.Ellipsis)
+                    }
+                    FilledTonalButton(onClick={store.save(report);onShare(report)}) {
+                        Text("Compartir PDF",fontSize=12.sp)
+                    }
+                }
+                ScrollableTabRow(
+                    selectedTabIndex=listOf("Datos","Juntas","Fotos","Informe").indexOf(tab).coerceAtLeast(0),
+                    containerColor=palette.surface,edgePadding=8.dp,
+                    contentColor=palette.blue
+                ) {
+                    listOf("Datos","Juntas","Fotos","Informe").forEach { name ->
+                        Tab(selected=tab==name,onClick={tab=name},text={Text(name,fontSize=13.sp)})
+                    }
+                }
+                when(tab) {
+                    "Datos" -> VtGeneralFields(
+                        report=report, palette=palette, onUpdate={report=it}
+                    )
+                    "Juntas" -> {
+                        Column(Modifier.fillMaxSize().padding(12.dp)) {
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Juntas inspeccionadas",color=palette.text,fontWeight=FontWeight.Bold)
+                                    Text("${report.joints.size} registros · sin límite fijo",fontSize=11.sp,
+                                        color=palette.muted)
+                                }
+                                Button(onClick={
+                                    val next=VtJoint(
+                                        number="J${report.joints.size+1}",element=folder.name
+                                    )
+                                    update{it.copy(joints=it.joints+next)}
+                                    editingJointId=next.id
+                                }) { Text("+ Junta",fontSize=12.sp) }
+                            }
+                            Spacer(Modifier.height(9.dp))
+                            Text("Los resultados son decisiones del inspector; la app no aprueba juntas automáticamente.",
+                                color=palette.muted,fontSize=11.sp)
+                            Spacer(Modifier.height(12.dp))
+                            if(report.joints.isEmpty()) Text(
+                                "Agrega la primera junta para registrar su longitud, tipo, estampa, defectos y evaluación.",
+                                color=palette.muted,fontSize=13.sp)
+                            else LazyColumn(
+                                modifier=Modifier.fillMaxSize(),
+                                verticalArrangement=Arrangement.spacedBy(8.dp)
+                            ){
+                                items(report.joints,key={it.id}) { joint ->
+                                    Surface(
+                                        color=palette.surface,
+                                        shape=RoundedCornerShape(13.dp),
+                                        border=BorderStroke(1.dp,palette.border),
+                                        modifier=Modifier.fillMaxWidth().clickable{editingJointId=joint.id}
+                                    ){
+                                        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                                            Column(Modifier.weight(1f)){
+                                                Text("${joint.number.ifBlank{"Junta"}} · ${joint.element.ifBlank{"Sin elemento"}}",
+                                                    color=palette.text,fontWeight=FontWeight.SemiBold,maxLines=1)
+                                                Text("${joint.jointType.ifBlank{"Tipo pendiente"}} · ${joint.inspectedLengthM.ifBlank{"—"}} m",
+                                                    color=palette.muted,fontSize=11.sp)
+                                            }
+                                            val col=when(joint.result){
+                                                "ACEPTAR"->palette.green
+                                                "REPARAR","RECHAZAR"->MaterialTheme.colorScheme.error
+                                                else->palette.muted
+                                            }
+                                            Text(joint.result,color=col,fontSize=10.sp,
+                                                fontWeight=FontWeight.SemiBold)
+                                            TextButton(onClick={confirmRemoveId=joint.id}){Text("✕")}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "Fotos" -> {
+                        Column(Modifier.fillMaxSize().padding(12.dp)) {
+                            Row(verticalAlignment=Alignment.CenterVertically){
+                                Column(Modifier.weight(1f)){
+                                    Text("Evidencia fotográfica",color=palette.text,fontWeight=FontWeight.Bold)
+                                    Text("${photos.size} foto(s) disponibles automáticamente",color=palette.muted,fontSize=11.sp)
+                                }
+                                Button(onClick={store.save(report);onTakePhoto()}) { Text("+ Foto") }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("Incluye las fotografías de esta carpeta y todos sus subniveles. Puedes vincular cada foto a una junta; las demás se agrupan por carpeta.",
+                                color=palette.muted,fontSize=11.sp)
+                            Spacer(Modifier.height(12.dp))
+                            if(photos.isEmpty())Text("No hay fotografías todavía. Pulsa «+ Foto» para capturarlas desde Cámara.",
+                                color=palette.muted,fontSize=13.sp)
+                            else LazyColumn(
+                                modifier=Modifier.fillMaxSize(),
+                                verticalArrangement=Arrangement.spacedBy(7.dp)
+                            ) {
+                                items(photos,key={it.path}) { evidence ->
+                                    val selected=report.joints.firstOrNull {
+                                        it.id==report.photoJointIds[evidence.path]
+                                    }
+                                    Surface(color=palette.surface,border=BorderStroke(1.dp,palette.border),
+                                        shape=RoundedCornerShape(12.dp)){
+                                        Row(Modifier.fillMaxWidth().padding(11.dp),
+                                            verticalAlignment=Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(evidence.photo.name,color=palette.text,
+                                                    fontWeight=FontWeight.SemiBold,fontSize=12.sp,
+                                                    maxLines=1,overflow=TextOverflow.Ellipsis)
+                                                Text(evidence.folderPath,color=palette.muted,
+                                                    fontSize=10.sp,maxLines=1,
+                                                    overflow=TextOverflow.Ellipsis)
+                                                if(evidence.photo.observation.isNotBlank())
+                                                    Text(evidence.photo.observation,color=palette.muted,
+                                                        fontSize=10.sp,maxLines=2,
+                                                        overflow=TextOverflow.Ellipsis)
+                                            }
+                                            TextButton(onClick={assigningPhotoPath=evidence.path}) {
+                                                Text(selected?.number ?: "Vincular",fontSize=11.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(14.dp)) {
+                            Text("Informe VT",color=palette.text,fontWeight=FontWeight.Bold,fontSize=19.sp)
+                            Spacer(Modifier.height(7.dp))
+                            Text("${report.joints.size} juntas · ${photos.size} fotos · ${report.joints.count { it.result=="PENDIENTE" }} juntas pendientes",
+                                color=palette.muted,fontSize=12.sp)
+                            Spacer(Modifier.height(9.dp))
+                            Text("El documento incorpora todas las juntas, observaciones y evidencias disponibles. Aumenta el número de páginas automáticamente.",
+                                color=palette.muted,fontSize=11.sp)
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                modifier=Modifier.fillMaxWidth(),
+                                onClick={store.save(report);onShare(report)}
+                            ){Text("Generar y compartir informe VT completo")}
+                            Spacer(Modifier.height(15.dp))
+                            Text("Vista previa del PDF real (primeras 3 páginas)",
+                                color=palette.text,fontWeight=FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            ExactPdfPreview(
+                                palette=palette,
+                                refreshKey=report to folder,
+                                createFile={
+                                    VtReportExporter.createPdf(
+                                        context=context, folder=folder,
+                                        report=report,companyName=companyName,logoPath=logoPath
+                                    )
+                                },
+                                maxPages=3
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    report.joints.firstOrNull { it.id==editingJointId }?.let { joint ->
+        VtJointEditDialog(
+            value=joint,palette=palette,
+            onDismiss={editingJointId=null},
+            onSave={changed->updateJoint(changed);editingJointId=null}
+        )
+    }
+    assigningPhotoPath?.let { path ->
+        VtPhotoAssignmentDialog(
+            path=path,
+            currentJointId=report.photoJointIds[path],
+            joints=report.joints,
+            palette=palette,
+            onDismiss={assigningPhotoPath=null},
+            onAssign={jointId->
+                update { current ->
+                    current.copy(photoJointIds=if(jointId==null)current.photoJointIds-path
+                        else current.photoJointIds+(path to jointId))
+                }
+                assigningPhotoPath=null
+            }
+        )
+    }
+    confirmRemoveId?.let { id ->
+        AlertDialog(
+            onDismissRequest={confirmRemoveId=null},
+            title={Text("Eliminar registro de junta")},
+            text={Text("¿Eliminar este registro? Las fotografías originales seguirán guardadas en sus carpetas.")},
+            confirmButton={TextButton(onClick={
+                update{it.copy(joints=it.joints.filterNot{j->j.id==id},
+                    photoJointIds=it.photoJointIds.filterValues{jid->jid!=id})}
+                confirmRemoveId=null
+            }){Text("Eliminar")}},
+            dismissButton={TextButton(onClick={confirmRemoveId=null}){Text("Cancelar")}}
+        )
+    }
+}
+
+// Se usa LocalContext al nivel de la pantalla, sin capturar un Context global.
+@Composable
+private fun VtGeneralFields(
+    report: VtReport,palette: LegacyPalette,onUpdate:(VtReport)->Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Text("Datos generales",color=palette.text,fontWeight=FontWeight.Bold,fontSize=18.sp)
+        Text("Rellena una sola vez los datos comunes a todas las juntas y fotografías.",
+            color=palette.muted,fontSize=11.sp)
+        VtInput("Número de informe",report.number){onUpdate(report.copy(number=it))}
+        VtInput("Revisión",report.revision){onUpdate(report.copy(revision=it))}
+        VtInput("Fecha",report.reportDate){onUpdate(report.copy(reportDate=it))}
+        VtInput("Elaborado por",report.preparedBy){onUpdate(report.copy(preparedBy=it))}
+        VtInput("Cliente",report.client){onUpdate(report.copy(client=it))}
+        VtInput("Proyecto",report.project){onUpdate(report.copy(project=it))}
+        VtInput("Lugar del ensayo",report.testLocation){onUpdate(report.copy(testLocation=it))}
+        VtInput("Contratista",report.contractor){onUpdate(report.copy(contractor=it))}
+        VtInput("Fiscalizador",report.supervisor){onUpdate(report.copy(supervisor=it))}
+        VtInput("Referencia",report.reference){onUpdate(report.copy(reference=it))}
+        VtInput("Soldadores y estampas",report.welders){onUpdate(report.copy(welders=it))}
+        Spacer(Modifier.height(8.dp))
+        Text("Parámetros técnicos",color=palette.text,fontWeight=FontWeight.Bold,fontSize=16.sp)
+        VtInput("Norma de referencia",report.norm){onUpdate(report.copy(norm=it))}
+        VtInput("Criterio de aceptación aplicable",report.acceptanceCriteria){
+            onUpdate(report.copy(acceptanceCriteria=it))
+        }
+        VtInput("Técnica de inspección",report.technique){onUpdate(report.copy(technique=it))}
+        VtInput("Equipos / herramientas",report.equipment){onUpdate(report.copy(equipment=it))}
+        VtInput("Iluminación",report.illumination){onUpdate(report.copy(illumination=it))}
+        VtInput("Temperatura",report.temperature){onUpdate(report.copy(temperature=it))}
+        VtInput("Material base",report.material){onUpdate(report.copy(material=it))}
+        VtInput("Lote",report.batch){onUpdate(report.copy(batch=it))}
+        VtInput("Proceso de soldadura",report.process){onUpdate(report.copy(process=it))}
+        VtInput("WPS",report.wps){onUpdate(report.copy(wps=it))}
+        Spacer(Modifier.height(8.dp))
+        Text("Observaciones y firmas",color=palette.text,fontWeight=FontWeight.Bold,fontSize=16.sp)
+        VtInput("Observación general",report.generalNotes,true){
+            onUpdate(report.copy(generalNotes=it))
+        }
+        VtInput("Inspeccionado por",report.inspectedBy){onUpdate(report.copy(inspectedBy=it))}
+        VtInput("Revisado por",report.reviewedBy){onUpdate(report.copy(reviewedBy=it))}
+        VtInput("Aprobado por",report.approvedBy){onUpdate(report.copy(approvedBy=it))}
+        Text("La app nunca marca una junta como aceptada automáticamente.",
+            color=palette.muted,fontSize=11.sp)
+    }
+}
+
+@Composable
+private fun VtInput(
+    label:String,value:String,multiline:Boolean=false,onChange:(String)->Unit
+) {
+    OutlinedTextField(
+        value=value,onValueChange=onChange,label={Text(label)},
+        modifier=Modifier.fillMaxWidth(),
+        singleLine=!multiline,minLines=if(multiline)3 else 1,
+        textStyle=MaterialTheme.typography.bodyMedium
+    )
+}
+
+@Composable
+private fun VtJointEditDialog(
+    value: VtJoint,palette: LegacyPalette,onDismiss:()->Unit,onSave:(VtJoint)->Unit
+) {
+    var draft by remember(value.id) { mutableStateOf(value) }
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.fillMaxSize(),color=palette.bg) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Row(Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment=Alignment.CenterVertically){
+                    TextButton(onClick=onDismiss){Text("‹ Atrás")}
+                    Text("Editar junta ${draft.number}",modifier=Modifier.weight(1f),
+                        color=palette.text,fontWeight=FontWeight.Bold)
+                    Button(onClick={onSave(draft)}){Text("Guardar")}
+                }
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(horizontal=15.dp,vertical=8.dp),
+                    verticalArrangement=Arrangement.spacedBy(9.dp)){
+                    VtInput("Código de junta",draft.number){draft=draft.copy(number=it)}
+                    VtInput("Elemento",draft.element){draft=draft.copy(element=it)}
+                    VtInput("Tipo de junta (T, B, etc.)",draft.jointType){draft=draft.copy(jointType=it)}
+                    VtInput("Longitud total (m)",draft.totalLengthM){draft=draft.copy(totalLengthM=it)}
+                    VtInput("Longitud inspeccionada (m)",draft.inspectedLengthM){
+                        draft=draft.copy(inspectedLengthM=it)
+                    }
+                    VtInput("Estampa del soldador",draft.welderStamp){draft=draft.copy(welderStamp=it)}
+                    Text("Evaluación",color=palette.text,fontWeight=FontWeight.SemiBold)
+                    VtOptions(listOf("TOTAL","PARCIAL"),draft.evaluation,palette){
+                        draft=draft.copy(evaluation=it)
+                    }
+                    VtInput("Defecto observado (código / N/A)",draft.defect){
+                        draft=draft.copy(defect=it)
+                    }
+                    Text("Resultado (decisión del inspector)",color=palette.text,
+                        fontWeight=FontWeight.SemiBold)
+                    VtOptions(listOf("PENDIENTE","ACEPTAR","REPARAR","RECHAZAR"),
+                        draft.result,palette){draft=draft.copy(result=it)}
+                    VtInput("Reinspección",draft.reinspection){
+                        draft=draft.copy(reinspection=it)
+                    }
+                    VtInput("Observaciones de la junta",draft.observations,true){
+                        draft=draft.copy(observations=it)
+                    }
+                    Spacer(Modifier.height(30.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VtOptions(
+    options:List<String>,selected:String,palette:LegacyPalette,onSelect:(String)->Unit
+) {
+    Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+        options.chunked(2).forEach { part ->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                part.forEach { option ->
+                    FilterChip(
+                        selected=selected==option,
+                        onClick={onSelect(option)},
+                        label={Text(option,fontSize=11.sp)},
+                        modifier=Modifier.weight(1f)
+                    )
+                }
+                if(part.size==1)Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun VtPhotoAssignmentDialog(
+    path:String,currentJointId:String?,joints:List<VtJoint>,palette:LegacyPalette,
+    onDismiss:()->Unit,onAssign:(String?)->Unit
+) {
+    AlertDialog(
+        onDismissRequest=onDismiss,
+        title={Text("Asociar foto a una junta")},
+        text={
+            Column(Modifier.fillMaxWidth().heightIn(max=460.dp)
+                .verticalScroll(rememberScrollState())) {
+                Text("La imagen no se duplica; solo se guarda su relación con el registro.",
+                    color=palette.muted,fontSize=11.sp)
+                Spacer(Modifier.height(9.dp))
+                Row(Modifier.fillMaxWidth().clickable{onAssign(null)},
+                    verticalAlignment=Alignment.CenterVertically){
+                    RadioButton(selected=currentJointId==null,onClick={onAssign(null)})
+                    Text("Sin asociación (usar carpeta)",color=palette.text)
+                }
+                joints.forEach { joint ->
+                    Row(Modifier.fillMaxWidth().clickable{onAssign(joint.id)},
+                        verticalAlignment=Alignment.CenterVertically){
+                        RadioButton(selected=currentJointId==joint.id,onClick={onAssign(joint.id)})
+                        Text("${joint.number} · ${joint.element}",color=palette.text,
+                            maxLines=2)
+                    }
+                }
+            }
+        },
+        confirmButton={TextButton(onClick=onDismiss){Text("Cerrar")}}
+    )
+}
