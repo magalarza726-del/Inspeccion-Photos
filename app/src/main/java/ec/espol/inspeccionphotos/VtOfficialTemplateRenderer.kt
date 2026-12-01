@@ -245,6 +245,40 @@ internal object VtOfficialTemplateRenderer {
             }
         }
 
+
+        // Reparar perímetros de celdas fusionadas que Excel divide en
+        // pequeños segmentos: solo se reconstruye un lado si el archivo
+        // original contiene trazos que cubren al menos la mitad de ese lado.
+        data class LineSpec(val horizontal:Boolean,val axis:Float,
+            val start:Float,val end:Float,val weight:Int)
+        val sourceLines=(0 until borders.length()).map { n ->
+            val segment=borders.getJSONArray(n)
+            LineSpec(segment.getString(0)=="h",segment.getDouble(1).toFloat(),
+                segment.getDouble(2).toFloat(),segment.getDouble(3).toFloat(),
+                segment.getInt(4))
+        }
+        fun reinforce(horizontal:Boolean,axis:Float,start:Float,end:Float) {
+            if (end-start < 1f || (horizontal && axis>=maxY)) return
+            val matching=sourceLines.filter { line ->
+                line.horizontal==horizontal && kotlin.math.abs(line.axis-axis)<.22f &&
+                    line.end>start+.15f && line.start<end-.15f
+            }
+            val covered=matching.fold(0f) { total,line ->
+                total+(minOf(line.end,end)-maxOf(line.start,start)).coerceAtLeast(0f)
+            }
+            if (covered >= (end-start)*.55f) {
+                stroke.strokeWidth=if(matching.any{it.weight>=3})1.7f else .75f
+                if(horizontal)canvas.drawLine(start,axis,end,axis,stroke)
+                else canvas.drawLine(axis,start,axis,end,stroke)
+            }
+        }
+        for(rect in merged) {
+            reinforce(true,rect.top,rect.left,rect.right)
+            reinforce(true,rect.bottom,rect.left,rect.right)
+            reinforce(false,rect.left,rect.top,rect.bottom.coerceAtMost(maxY))
+            reinforce(false,rect.right,rect.top,rect.bottom.coerceAtMost(maxY))
+        }
+
         val styles = spec.getJSONArray("styles")
         for (i in 0 until cells.length()) {
             val a = cells.getJSONArray(i)
@@ -260,6 +294,9 @@ internal object VtOfficialTemplateRenderer {
             val font = Paint(black).apply {
                 isAntiAlias = true
                 textSize = style.getInt(0) / 10f
+                // El Excel posee dos escalas de impresión ligeramente
+                // distintas: corregir solo la fuente para no deformar letras.
+                textScaleX = (scaleY / scaleX).coerceIn(.75f, 1.33f)
                 typeface = if (style.getInt(1) == 1) Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                            else Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                 val hex = style.getString(5)
@@ -288,8 +325,12 @@ internal object VtOfficialTemplateRenderer {
             val maxLines = ((y2 - y1) / lineHeight).toInt().coerceAtLeast(1)
             val show = lines.take(maxLines)
             val center = (y1 + y2) * .5f
-            val base = center - ((show.size - 1) * lineHeight / 2f) -
-                (font.ascent() + font.descent()) / 2f
+            val base = when (style.optString(3).lowercase()) {
+                "t", "top" -> y1+2.3f-font.ascent()
+                "b", "bottom" -> y2-2.3f-font.descent()-(show.size-1)*lineHeight
+                else -> center - ((show.size - 1) * lineHeight / 2f) -
+                    (font.ascent() + font.descent()) / 2f
+            }
             val saveText = canvas.save()
             canvas.clipRect(x1 + .3f, y1 + .3f, x2 - .3f, y2 - .3f)
             show.forEachIndexed { n, line ->
@@ -315,6 +356,16 @@ internal object VtOfficialTemplateRenderer {
             val bounds = RectF(x, y,
                 x + a.getDouble(3).toFloat(),
                 min(y + a.getDouble(4).toFloat(), maxY))
+            // CONTAIN en unidades finales A4, compensando el diferente
+            // escalado X/Y de los datos originales.
+            fun contained(srcWidth:Int,srcHeight:Int):RectF {
+                val ratio=min(bounds.width()*scaleX/srcWidth,
+                    bounds.height()*scaleY/srcHeight)
+                val w=srcWidth*ratio/scaleX
+                val h=srcHeight*ratio/scaleY
+                return RectF(bounds.centerX()-w/2f,bounds.centerY()-h/2f,
+                    bounds.centerX()+w/2f,bounds.centerY()+h/2f)
+            }
             // Los logos del formulario son reemplazables, pero las imágenes
             // técnicas del esquema permanecen intactas. CONTAIN evita distorsión.
             val customId = when (id) {
@@ -326,15 +377,12 @@ internal object VtOfficialTemplateRenderer {
             val custom = selected?.let { BitmapFactory.decodeFile(it.absolutePath) }
             if (custom != null) {
                 try {
-                    val ratio = min(bounds.width() / custom.width, bounds.height() / custom.height)
-                    val width = custom.width * ratio
-                    val height = custom.height * ratio
-                    val centered = RectF(bounds.centerX()-width/2f,bounds.centerY()-height/2f,
-                        bounds.centerX()+width/2f,bounds.centerY()+height/2f)
-                    canvas.drawBitmap(custom, null, centered, Paint(Paint.FILTER_BITMAP_FLAG))
+                    canvas.drawBitmap(custom, null, contained(custom.width,custom.height),
+                        Paint(Paint.FILTER_BITMAP_FLAG))
                 } finally { custom.recycle() }
             } else {
-                canvas.drawBitmap(atlas, source, bounds, Paint(Paint.FILTER_BITMAP_FLAG))
+                canvas.drawBitmap(atlas, source, contained(source.width(),source.height()),
+                    Paint(Paint.FILTER_BITMAP_FLAG))
             }
         }
         atlas.recycle()
