@@ -27,8 +27,8 @@ import kotlin.math.min
 internal object VtOfficialTemplateRenderer {
     const val PAGE_W = 595
     const val PAGE_H = 842
-    private const val MARGIN_X = 17f
-    private const val MARGIN_Y = 13f
+    private const val MARGIN_X = 28.346f
+    private const val MARGIN_Y = 25.512f
     private var cached: JSONObject? = null
     private val black = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
