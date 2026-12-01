@@ -155,7 +155,6 @@ class VtReportStore(context: Context) {
     fun fresh(folder: Inspection, companyName: String = ""): VtReport = VtReport(
         folderId=folder.id,
         number=folder.ot,
-        preparedBy=companyName,
         project=folder.name,
         reference="Inspección visual de soldaduras — ${folder.name}",
         generalNotes=folder.generalObs

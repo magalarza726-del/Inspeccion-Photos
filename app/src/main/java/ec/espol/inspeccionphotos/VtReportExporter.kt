@@ -56,9 +56,6 @@ object VtReportExporter {
 
         fun canvas(): android.graphics.Canvas = requireNotNull(page).canvas
         fun heading(text: String) {
-            if (y + 26 > BOTTOM) {
-                finishCurrent@ run { } // marcador de estilo, sin salto aquí
-            }
             canvas().drawRect(LEFT, y, RIGHT, y + 19f, fill)
             canvas().drawRect(LEFT, y, RIGHT, y + 19f, border)
             canvas().drawText(text.uppercase(Locale.getDefault()).take(110), LEFT + 7f, y + 13f, labelFont)
