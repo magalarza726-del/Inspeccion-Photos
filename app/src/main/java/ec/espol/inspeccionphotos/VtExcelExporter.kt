@@ -249,6 +249,7 @@ object VtExcelExporter {
         sheet1.append("<rowBreaks count=\"1\" manualBreakCount=\"1\"><brk id=\"68\" max=\"16383\" man=\"1\"/></rowBreaks>")
         sheet1.append("<drawing r:id=\"rId1\"/></worksheet>")
 
+        val annexTitleStyle=styles.length()+2+styles.length()*16
         val photoRows=sortedMapOf<Int,MutableList<String>>()
         val photoMerges=mutableListOf<String>()
         fun set(row:Int,col:Int,value:String,style:Int=0){
@@ -295,7 +296,10 @@ object VtExcelExporter {
                 "C.I. / ESTAMPA:", listOf(report.officialCells["W17"].orEmpty(),
                     report.officialCells["AG17"].orEmpty()).joinToString(" / "))
             headerLine(15,"REFERENCIA:",report.reference)
-            set(start+17,1,heading,4)
+            val displayTitle=if(heading.startsWith("REPORTE FOTOGRÁFICO:"))
+                "REPORTE FOTOGRÁFICO: INSPECCIÓN\\nVISUAL DE SOLDADURA"
+                else heading
+            set(start+17,1,displayTitle,annexTitleStyle)
             merge(1,start+17,15,start+18)
         }
         groups.forEachIndexed { pageIndex, photosOnPage ->
@@ -310,11 +314,13 @@ object VtExcelExporter {
                 val left=1+(col*15)/columns
                 val right=((col+1)*15)/columns
                 val top=start+21+row*slotRows
-                val imageTop=top+1
+                val imageTop=if(report.showPhotoNames)top+1 else top
                 val imageEnd=top+slotRows-3
                 val captionRow=top+slotRows-2
-                set(top,left,photo.photo.name,2)
-                merge(left,top,right,top)
+                if(report.showPhotoNames) {
+                    set(top,left,photo.photo.name,2)
+                    merge(left,top,right,top)
+                }
                 val joint=report.joints.firstOrNull { joint ->
                     joint.id==(report.photoJointIds[photo.key]?:report.photoJointIds[photo.path])
                 }
@@ -326,7 +332,8 @@ object VtExcelExporter {
                     imageEnd-imageTop+1)
                 if(stagedImage!=null) {
                     pictures.add(Picture(2,left-1,imageTop-1,right,imageEnd,
-                        stagedImage,"Evidencia ${photo.photo.name}"))
+                        stagedImage,if(report.showPhotoNames)
+                            "Evidencia ${photo.photo.name}" else "Evidencia fotográfica"))
                 }
             }
         }
@@ -381,14 +388,15 @@ object VtExcelExporter {
         sheet2.append("<drawing r:id=\"rId1\"/></worksheet>")
 
         val styleXml=buildString {
-            append("<styleSheet xmlns=\"$NS\"><fonts count=\"${styles.length()+1}\">")
+            append("<styleSheet xmlns=\"$NS\"><fonts count=\"${styles.length()+2}\">")
             append("<font><sz val=\"10\"/><name val=\"Arial\"/></font>")
             for(i in 0 until styles.length()){
                 val st=styles.getJSONArray(i)
                 append("<font><sz val=\"${st.getDouble(0)/10}\"/>")
                 if(st.getInt(1)==1)append("<b/>")
-                append("<name val=\"Arial\"/><color rgb=\"FF${st.getString(5)}\"/></font>")
+                append("<name val=\"Calibri\"/><color rgb=\"FF${st.getString(5)}\"/></font>")
             }
+            append("<font><b/><sz val=\"10\"/><name val=\"Calibri\"/></font>")
             append("</fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>")
             append("<borders count=\"18\"><border><left/><right/><top/><bottom/><diagonal/></border>")
             append("<border><left style=\"thin\"><color rgb=\"FF000000\"/></left><right style=\"thin\"><color rgb=\"FF000000\"/></right><top style=\"thin\"><color rgb=\"FF000000\"/></top><bottom style=\"thin\"><color rgb=\"FF000000\"/></bottom><diagonal/></border>")
@@ -404,7 +412,7 @@ object VtExcelExporter {
             }
             append("</borders>")
             append("<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>")
-            append("<cellXfs count=\"${styles.length()+2+styles.length()*16}\"><xf fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\"/>")
+            append("<cellXfs count=\"${styles.length()+3+styles.length()*16}\"><xf fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\"/>")
             for(i in 0 until styles.length()){
                 val st=styles.getJSONArray(i)
                 val align=when(st.getString(2)){"c"->"center";"r"->"right";else->"left"}
@@ -423,6 +431,9 @@ object VtExcelExporter {
                     append("<alignment horizontal=\"$align\" vertical=\"$vertical\" wrapText=\"${st.getInt(4)}\"/></xf>")
                 }
             }
+            // Título del anexo: negrita Calibri 10, centrado y en dos líneas.
+            append("<xf fontId=\"${styles.length()+1}\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\">")
+            append("<alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>")
             append("</cellXfs></styleSheet>")
         }
 
@@ -465,6 +476,7 @@ object VtExcelExporter {
                     val heightEmu=(pic.endRow-pic.row).coerceAtLeast(1)*190500L
                     drawing.append("<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"$widthEmu\" cy=\"$heightEmu\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>")
                 }
+                if(sheet==1) drawing.append(VtWeldSymbols.drawingXml())
                 drawing.append("</xdr:wsDr>")
                 write(zip,"xl/drawings/drawing$sheet.xml",drawing.toString())
                 val rels=buildString {
