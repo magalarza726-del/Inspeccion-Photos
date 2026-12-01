@@ -17,6 +17,8 @@ import kotlin.math.min
  * No emite conformidad normativa automática: conserva el criterio del inspector.
  */
 object VtReportExporter {
+    /** Detiene la generación de vista previa al intentar iniciar la página siguiente. */
+    private class PreviewFinished : RuntimeException()
     private const val PAGE_W = 842
     private const val PAGE_H = 595
     private const val LEFT = 27f
@@ -32,7 +34,8 @@ object VtReportExporter {
         folder: Inspection,
         report: VtReport,
         companyName: String = "",
-        logoPath: String = ""
+        logoPath: String = "",
+        maxPreviewPages: Int? = null
     ): File {
         val evidence = VtEvidenceCollector.collect(folder)
         val dest = File(File(context.cacheDir, "exports").apply { mkdirs() },
@@ -73,6 +76,11 @@ object VtReportExporter {
             page = null
         }
         fun beginPage(section: String) {
+            // Renderiza exactamente las primeras páginas del documento final, sin
+            // procesar el resto de cientos o miles de fotografías en la vista previa.
+            if (maxPreviewPages != null && pageNo >= maxPreviewPages.coerceAtLeast(1)) {
+                throw PreviewFinished()
+            }
             endPage()
             pageNo++
             val current = pdf.startPage(
@@ -276,7 +284,8 @@ object VtReportExporter {
         }
 
         try {
-            beginPage("IDENTIFICACIÓN Y PARÁMETROS")
+            try {
+                beginPage("IDENTIFICACIÓN Y PARÁMETROS")
             heading("Datos generales del informe")
             metaRow("INFORME N°:", report.number, "REVISIÓN:", report.revision)
             metaRow("FECHA:", report.reportDate, "ELABORADO POR:", report.preparedBy)
@@ -371,6 +380,9 @@ object VtReportExporter {
             }
             y += 100f
             note("NOTA:", "Este documento registra las observaciones y decisiones del inspector. La aplicación no determina automáticamente el cumplimiento de normas técnicas ni sustituye una inspección acreditada.", "CIERRE")
+            } catch (_: PreviewFinished) {
+                // PdfDocument conserva las páginas reales ya generadas.
+            }
             endPage()
             FileOutputStream(dest).use { pdf.writeTo(it) }
         } finally {

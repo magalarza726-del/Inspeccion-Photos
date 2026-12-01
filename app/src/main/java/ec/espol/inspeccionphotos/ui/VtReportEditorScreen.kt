@@ -209,7 +209,7 @@ fun VtReportEditorScreen(
                                 onClick={store.save(report);onShare(report)}
                             ){Text("Generar y compartir informe VT completo")}
                             Spacer(Modifier.height(15.dp))
-                            Text("Vista previa del PDF real (primeras 3 páginas)",
+                            Text("Vista previa del PDF real (primeras 3 páginas, sin cargar todo el archivo)",
                                 color=palette.text,fontWeight=FontWeight.SemiBold)
                             Spacer(Modifier.height(8.dp))
                             ExactPdfPreview(
@@ -218,7 +218,8 @@ fun VtReportEditorScreen(
                                 createFile={
                                     VtReportExporter.createPdf(
                                         context=context, folder=folder,
-                                        report=report,companyName=companyName,logoPath=logoPath
+                                        report=report,companyName=companyName,logoPath=logoPath,
+                                        maxPreviewPages=3
                                     )
                                 },
                                 maxPages=3
