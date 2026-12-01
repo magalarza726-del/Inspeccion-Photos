@@ -164,7 +164,9 @@ internal object VtOfficialTemplateRenderer {
         val scaleY = (PAGE_H - 2 * MARGIN_Y) / ys.last().coerceAtLeast(1f)
         val headerBottom = if (templatePage == 0) 0 else ys[19]
         val maxY = if (headerOnly) headerBottom else ys.last()
-        val cacheImages = mutableMapOf<Int, Bitmap?>()
+        val atlas = context.assets.open("vt_official/atlas.jpg").use {
+            BitmapFactory.decodeStream(it)
+        } ?: error("Falta el atlas de imágenes originales del informe VT")
         val restore = canvas.save()
         canvas.drawColor(Color.WHITE)
         canvas.translate(MARGIN_X, MARGIN_Y)
@@ -256,19 +258,19 @@ internal object VtOfficialTemplateRenderer {
             val x = a.getDouble(1).toFloat()
             val y = a.getDouble(2).toFloat()
             if (y >= maxY) continue
-            val bmp = cacheImages.getOrPut(id) {
-                context.assets.open("vt_official/image$id.jpg").use {
-                    BitmapFactory.decodeStream(it)
-                }
+            val source = when(id) {
+                1 -> android.graphics.Rect(0,0,200,95)  // ACCIONA
+                2 -> android.graphics.Rect(0,100,295,340) // Esquema de aporte
+                3 -> android.graphics.Rect(300,100,595,340) // Esquema de junta
+                4 -> android.graphics.Rect(205,0,405,95) // ACEROGGAL
+                else -> continue
             }
-            if (bmp != null) {
-                canvas.drawBitmap(bmp, null, RectF(x, y,
-                    x + a.getDouble(3).toFloat(),
-                    min(y + a.getDouble(4).toFloat(), maxY)),
-                    Paint(Paint.FILTER_BITMAP_FLAG))
-            }
+            canvas.drawBitmap(atlas, source, RectF(x, y,
+                x + a.getDouble(3).toFloat(),
+                min(y + a.getDouble(4).toFloat(), maxY)),
+                Paint(Paint.FILTER_BITMAP_FLAG))
         }
-        cacheImages.values.filterNotNull().distinct().forEach { it.recycle() }
+        atlas.recycle()
         canvas.restoreToCount(restore)
     }
 
