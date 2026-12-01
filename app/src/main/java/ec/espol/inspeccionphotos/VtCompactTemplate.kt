@@ -67,12 +67,13 @@ internal object VtCompactTemplate {
             val label=text ?: original?.getString(6) ?: ""
             resultCells.put(JSONArray()
                 .put("${excelCol(col)}$row")
-                .put(col).put(row).put(w).put(h)
+                .put(col).put(row-68).put(w).put(h)
                 .put(style).put(label).put(if(bind)ref else ""))
         }
         for(i in 0 until sourceCells.length()){
             val a=sourceCells.getJSONArray(i)
-            val row=a.getInt(2)
+            // En el atlas, [2] es una fila RELATIVA a la página 69..138.
+            val row=a.getInt(2)+68
             if(row<=87 || row>=136)resultCells.put(JSONArray(a.toString()))
         }
 
@@ -100,12 +101,19 @@ internal object VtCompactTemplate {
         sourceCell("A106",1,120,36)
         for(i in 0 until sourceCells.length()){
             val a=sourceCells.getJSONArray(i)
-            val oldRow=a.getInt(2)
+            val oldRow=a.getInt(2)+68
             if(oldRow !in 107..115)continue
             val col=a.getInt(1)
             val target=oldRow+14
             val ref=a.getString(0)
             sourceCell(ref,col,target,a.getInt(3),a.getInt(4))
+        }
+        // Validación de coordenadas de la plantilla: la segunda página
+        // tiene filas locales 1..70 aunque sus referencias sean 69..138.
+        for(i in 0 until resultCells.length()) {
+            require(resultCells.getJSONArray(i).getInt(2) in 1..sizes.length()) {
+                "Fila VT fuera de la segunda página"
+            }
         }
         page.put("cells",resultCells)
 
