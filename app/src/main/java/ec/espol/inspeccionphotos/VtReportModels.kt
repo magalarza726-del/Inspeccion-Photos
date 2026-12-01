@@ -121,6 +121,9 @@ object VtReportChecks {
 class VtReportStore(context: Context) {
     private val file = File(context.filesDir, "vt_visual_reports.json")
     private val backup = File(context.filesDir, "vt_visual_reports.backup.json")
+    /** Parámetros reutilizables por usuario, sin número, fecha, proyecto ni evidencias. */
+    private val defaultsFile = File(context.filesDir, "vt_official_defaults.json")
+
     private fun jointToJson(j: VtJoint) = JSONObject().apply {
         put("id",j.id); put("number",j.number); put("element",j.element); put("jointType",j.jointType)
         put("totalLengthM",j.totalLengthM);put("inspectedLengthM",j.inspectedLengthM)
@@ -292,11 +295,52 @@ class VtReportStore(context: Context) {
         return if (links == report.photoJointIds) report else report.copy(photoJointIds = links)
     }
 
-    fun fresh(folder: Inspection, companyName: String = ""): VtReport = VtReport(
-        folderId=folder.id,
-        number=folder.ot,
-        project=folder.name,
-        reference="Inspección visual de soldaduras — ${folder.name}",
-        generalNotes=folder.generalObs
-    )
+    /** Guarda solo los valores que se suelen repetir entre informes.
+     * No guarda resultados de juntas, fotografías ni datos particulares del proyecto.
+     */
+    @Synchronized fun saveDefaults(report: VtReport) {
+        val reusable = report.copy(
+            folderId = "DEFAULT", number = "", revision = "001",
+            reportDate = "", project = "", testLocation = "",
+            reference = "", generalNotes = "",
+            joints = emptyList(), photoJointIds = emptyMap(),
+            // Los códigos de celda del documento formal quedan intactos,
+            // salvo números de informe, fecha y observaciones particulares.
+            officialCells = report.officialCells.filterKeys { ref ->
+                ref !in setOf("AB10","AB78","G11","G79","G13","G81",
+                    "G14","G82","G18","G86","AB12","AB80") &&
+                    !ref.matches(Regex("^(?:A|C|F|I|K|M|P|R|T|W|Z|AC|AF)(5[0-9]|6[0-3])$"))
+            }
+        )
+        val temp = File(defaultsFile.parentFile, "vt_official_defaults.tmp")
+        temp.writeText(toJson(reusable).toString())
+        if (!temp.renameTo(defaultsFile)) {
+            temp.copyTo(defaultsFile, overwrite = true)
+            temp.delete()
+        }
+    }
+
+    fun loadDefaults(): VtReport? = runCatching {
+        if (!defaultsFile.exists()) null
+        else fromJson(JSONObject(defaultsFile.readText()))
+    }.getOrNull()
+
+    /** En un nuevo informe se utilizan las preferencias guardadas como base,
+     * pero el proyecto, la fecha y los registros siempre son nuevos.
+     */
+    fun fresh(folder: Inspection, companyName: String = ""): VtReport {
+        val base = loadDefaults() ?: VtReport(folderId = folder.id)
+        return base.copy(
+            folderId = folder.id,
+            number = folder.ot,
+            reportDate = SimpleDateFormat("dd/MM/yyyy",Locale.getDefault()).format(Date()),
+            project = folder.name,
+            testLocation = "",
+            reference = "Inspección visual de soldaduras — ${folder.name}",
+            generalNotes = folder.generalObs,
+            joints = emptyList(),
+            photoJointIds = emptyMap(),
+            updatedAt = System.currentTimeMillis()
+        )
+    }
 }
