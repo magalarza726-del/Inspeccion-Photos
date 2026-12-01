@@ -247,8 +247,11 @@ object VtExcelExporter {
         listOf("INSPECCIONADO POR:","REVISADO POR:","APROBADO POR:").forEachIndexed { k,v->
             val x=k*5+1;set(signRow,x,v,4);merge(x,signRow,x+4,signRow+1)
             val signer=when(k){0->report.inspectedBy;1->report.reviewedBy;else->report.approvedBy}
-            set(signRow+6,x,signer,2);merge(x,signRow+6,x+4,signRow+7)
-            set(signRow+8,x,"Fecha: ${report.reportDate}",0);merge(x,signRow+8,x+4,signRow+8)
+            val role=when(k){0->report.inspectedRole;1->report.reviewedRole;else->report.approvedRole}
+            val date=when(k){0->report.inspectedDate;1->report.reviewedDate;else->report.approvedDate}
+            set(signRow+6,x,signer,2);merge(x,signRow+6,x+4,signRow+6)
+            set(signRow+7,x,role,0);merge(x,signRow+7,x+4,signRow+7)
+            set(signRow+8,x,"Fecha: ${date.ifBlank{report.reportDate}}",0);merge(x,signRow+8,x+4,signRow+8)
         }
         val sheet2=StringBuilder()
         sheet2.append("<worksheet xmlns=\"$NS\" xmlns:r=\"$REL\"><sheetViews><sheetView showGridLines=\"0\" workbookViewId=\"0\"/></sheetViews>")

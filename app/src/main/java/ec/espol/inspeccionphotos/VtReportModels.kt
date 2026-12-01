@@ -55,6 +55,12 @@ data class VtReport(
     val inspectedBy: String = "",
     val reviewedBy: String = "",
     val approvedBy: String = "",
+    val inspectedRole: String = "",
+    val reviewedRole: String = "",
+    val approvedRole: String = "",
+    val inspectedDate: String = "",
+    val reviewedDate: String = "",
+    val approvedDate: String = "",
     val joints: List<VtJoint> = emptyList(),
     /** ID persistente de fotografía -> ID de junta. Se migran rutas antiguas al abrir. */
     val photoJointIds: Map<String, String> = emptyMap(),
@@ -149,6 +155,10 @@ class VtReportStore(context: Context) {
         put("technique",r.technique);put("equipment",r.equipment);put("illumination",r.illumination)
         put("temperature",r.temperature);put("generalNotes",r.generalNotes)
         put("inspectedBy",r.inspectedBy);put("reviewedBy",r.reviewedBy);put("approvedBy",r.approvedBy)
+        put("inspectedRole",r.inspectedRole);put("reviewedRole",r.reviewedRole)
+        put("approvedRole",r.approvedRole)
+        put("inspectedDate",r.inspectedDate);put("reviewedDate",r.reviewedDate)
+        put("approvedDate",r.approvedDate)
         put("updatedAt",r.updatedAt)
         put("joints",JSONArray(r.joints.map(::jointToJson)))
         put("photoJointIds",JSONObject(r.photoJointIds))
@@ -173,6 +183,12 @@ class VtReportStore(context: Context) {
             temperature=j.optString("temperature"),generalNotes=j.optString("generalNotes"),
             inspectedBy=j.optString("inspectedBy"),reviewedBy=j.optString("reviewedBy"),
             approvedBy=j.optString("approvedBy"),
+            inspectedRole=j.optString("inspectedRole"),
+            reviewedRole=j.optString("reviewedRole"),
+            approvedRole=j.optString("approvedRole"),
+            inspectedDate=j.optString("inspectedDate"),
+            reviewedDate=j.optString("reviewedDate"),
+            approvedDate=j.optString("approvedDate"),
             joints=List(a.length()) { jointFromJson(a.getJSONObject(it)) },
             photoJointIds=ids.keys().asSequence().associateWith { ids.optString(it) },
             officialCells=j.optJSONObject("officialCells")?.let { cellMap ->
@@ -302,6 +318,7 @@ class VtReportStore(context: Context) {
         val reusable = report.copy(
             folderId = "DEFAULT", number = "", revision = "001",
             reportDate = "", project = "", testLocation = "",
+            inspectedDate = "", reviewedDate = "", approvedDate = "",
             reference = "", generalNotes = "",
             joints = emptyList(), photoJointIds = emptyMap(),
             // Los códigos de celda del documento formal quedan intactos,
@@ -334,6 +351,7 @@ class VtReportStore(context: Context) {
             folderId = folder.id,
             number = folder.ot,
             reportDate = SimpleDateFormat("dd/MM/yyyy",Locale.getDefault()).format(Date()),
+            inspectedDate = "", reviewedDate = "", approvedDate = "",
             project = folder.name,
             testLocation = "",
             reference = "Inspección visual de soldaduras — ${folder.name}",

@@ -153,6 +153,9 @@ object VtReportExporter {
         val sectionWidth=(R-L)/3f
         val labels=listOf("INSPECCIONADO POR:","REVISADO POR:","APROBADO POR:")
         val people=listOf(r.inspectedBy,r.reviewedBy,r.approvedBy)
+        val roles=listOf(r.inspectedRole,r.reviewedRole,r.approvedRole)
+        val dates=listOf(r.inspectedDate.ifBlank{r.reportDate},
+            r.reviewedDate.ifBlank{r.reportDate},r.approvedDate.ifBlank{r.reportDate})
         for(i in 0..2){
             val x=L+i*sectionWidth
             c.drawRect(x,top,x+sectionWidth,818f,border)
@@ -160,8 +163,9 @@ object VtReportExporter {
             c.drawText(labels[i],x+3f,top+13f,bold)
             // Casilla libre para firma original; los datos van en el pie.
             c.drawLine(x,top+114f,x+sectionWidth,top+114f,border)
-            fit(c,people[i],x+3f,top+125f,sectionWidth-6f,bold)
-            label(c,"Fecha: ${r.reportDate}",x+3f,top+143f,sectionWidth-6f)
+            fit(c,people[i],x+3f,top+124f,sectionWidth-6f,bold)
+            fit(c,roles[i],x+3f,top+136f,sectionWidth-6f,regular)
+            label(c,"Fecha: ${dates[i]}",x+3f,top+148f,sectionWidth-6f)
         }
     }
     fun createPdf(context:Context,folder:Inspection,report:VtReport,

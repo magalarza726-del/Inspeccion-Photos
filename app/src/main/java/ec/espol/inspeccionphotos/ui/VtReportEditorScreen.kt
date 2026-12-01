@@ -144,6 +144,9 @@ fun VtReportEditorScreen(
                                             illumination=d.illumination,temperature=d.temperature,
                                             inspectedBy=d.inspectedBy,reviewedBy=d.reviewedBy,
                                             approvedBy=d.approvedBy,
+                                            inspectedRole=d.inspectedRole,
+                                            reviewedRole=d.reviewedRole,
+                                            approvedRole=d.approvedRole,
                                             officialCells=report.officialCells+d.officialCells
                                         )
                                         android.widget.Toast.makeText(context,

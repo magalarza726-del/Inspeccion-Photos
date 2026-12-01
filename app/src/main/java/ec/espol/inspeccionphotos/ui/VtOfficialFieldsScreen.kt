@@ -53,7 +53,8 @@ fun VtOfficialFieldsScreen(
         "Identificación",
         "Inspección",
         "Elemento",
-        "Junta y detalle"
+        "Junta y detalle",
+        "Observaciones y firmas"
     )
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(
@@ -182,7 +183,7 @@ fun VtOfficialFieldsScreen(
                     excelSwitch("Z43", "OTROS")
                     excelField("AB42", "UBICACIÓN DEL ENSAYO")
                 }
-                else -> {
+                3 -> {
                     Text("ESQUEMA DE LA JUNTA", color = palette.text,
                         fontWeight = FontWeight.SemiBold)
                     Text("Se conservan los esquemas y logos originales de la página 2.",
@@ -209,6 +210,50 @@ fun VtOfficialFieldsScreen(
                         excelField("S$row", "ACEPTAR (√ / −)")
                         excelField("X$row", "RECHAZAR (√ / −)")
                         excelField("AC$row", "OBSERVACIONES (ítem ${index + 1})")
+                    }
+                }
+                else -> {
+                    Text("OBSERVACIONES:",color=palette.text,
+                        fontWeight=FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value=report.generalNotes,
+                        onValueChange={onUpdate(report.copy(generalNotes=it))},
+                        label={Text("OBSERVACIONES")},
+                        minLines=3,
+                        modifier=Modifier.fillMaxWidth()
+                    )
+                    Text("INSPECCIONADO POR:",color=palette.text,
+                        fontWeight=FontWeight.SemiBold)
+                    standardField("Nombre",report.inspectedBy) {
+                        onUpdate(report.copy(inspectedBy=it))
+                    }
+                    standardField("Cargo / acreditación",report.inspectedRole) {
+                        onUpdate(report.copy(inspectedRole=it))
+                    }
+                    standardField("Fecha",report.inspectedDate.ifBlank{report.reportDate}) {
+                        onUpdate(report.copy(inspectedDate=it))
+                    }
+                    Text("REVISADO POR:",color=palette.text,
+                        fontWeight=FontWeight.SemiBold)
+                    standardField("Nombre",report.reviewedBy) {
+                        onUpdate(report.copy(reviewedBy=it))
+                    }
+                    standardField("Cargo / empresa",report.reviewedRole) {
+                        onUpdate(report.copy(reviewedRole=it))
+                    }
+                    standardField("Fecha",report.reviewedDate.ifBlank{report.reportDate}) {
+                        onUpdate(report.copy(reviewedDate=it))
+                    }
+                    Text("APROBADO POR:",color=palette.text,
+                        fontWeight=FontWeight.SemiBold)
+                    standardField("Nombre",report.approvedBy) {
+                        onUpdate(report.copy(approvedBy=it))
+                    }
+                    standardField("Cargo / empresa",report.approvedRole) {
+                        onUpdate(report.copy(approvedRole=it))
+                    }
+                    standardField("Fecha",report.approvedDate.ifBlank{report.reportDate}) {
+                        onUpdate(report.copy(approvedDate=it))
                     }
                 }
             }
