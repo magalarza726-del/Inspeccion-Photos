@@ -49,6 +49,13 @@ internal object VtOfficialTemplateRenderer {
 
     fun pageCount(context: Context): Int = layout(context).getJSONArray("pages").length()
 
+    /** Compartir la misma plantilla y el mismo mapeo con el exportador Excel. */
+    internal fun template(context: Context): JSONObject = layout(context)
+
+    internal fun value(ref: String, report: VtReport, page: Int, totalPages: Int): String? =
+        field(ref, report, page, totalPages)
+
+
     private fun offsets(values: JSONArray): FloatArray {
         val array = FloatArray(values.length() + 1)
         for (i in 0 until values.length()) array[i + 1] = array[i] + values.getDouble(i).toFloat()
@@ -183,22 +190,61 @@ internal object VtOfficialTemplateRenderer {
             canvas.drawRect(xs[c], ys[r], xs[(c + a.getInt(2)).coerceAtMost(xs.lastIndex)], ys[last], paint)
         }
 
+        val cells = page.getJSONArray("cells")
+        // El XLSX contiene algunas líneas de cuadrícula intermedias dentro de
+        // rangos fusionados. Dibujar esas líneas encima de la celda final
+        // produce las celdas «descombinadas» observadas en el PDF anterior.
+        // La geometría combinada del Excel es la autoridad: ocultar únicamente
+        // los tramos INTERNOS, conservando los contornos oficiales.
+        val merged = ArrayList<RectF>()
+        for (i in 0 until cells.length()) {
+            val c = cells.getJSONArray(i)
+            if (c.getInt(3) <= 1 && c.getInt(4) <= 1) continue
+            val col = c.getInt(1)-1
+            val row = c.getInt(2)-1
+            if (row !in 0 until ys.lastIndex || col !in 0 until xs.lastIndex) continue
+            merged += RectF(xs[col], ys[row],
+                xs[(col+c.getInt(3)).coerceAtMost(xs.lastIndex)],
+                ys[(row+c.getInt(4)).coerceAtMost(ys.lastIndex)])
+        }
+        fun visiblePieces(horizontal: Boolean, axis: Float, from: Float, to: Float): List<Pair<Float,Float>> {
+            var pieces = listOf(from to to)
+            for (rect in merged) {
+                val inside = if (horizontal) axis > rect.top + .08f && axis < rect.bottom - .08f
+                             else axis > rect.left + .08f && axis < rect.right - .08f
+                if (!inside) continue
+                val cutStart = if (horizontal) rect.left else rect.top
+                val cutEnd = if (horizontal) rect.right else rect.bottom
+                pieces = pieces.flatMap { (l,r) ->
+                    if (cutEnd <= l+.08f || cutStart >= r-.08f) listOf(l to r)
+                    else buildList {
+                        if (cutStart > l+.08f) add(l to minOf(r,cutStart))
+                        if (cutEnd < r-.08f) add(maxOf(l,cutEnd) to r)
+                    }
+                }
+                if (pieces.isEmpty()) break
+            }
+            return pieces
+        }
         val borders = page.getJSONArray("lines")
         for (i in 0 until borders.length()) {
-            val a = borders.getJSONArray(i)
-            val horizontal = a.getString(0) == "h"
-            val fixed = a.getDouble(1).toFloat()
-            val from = a.getDouble(2).toFloat()
-            val to = a.getDouble(3).toFloat()
+            val segment = borders.getJSONArray(i)
+            val horizontal = segment.getString(0) == "h"
+            val fixed = segment.getDouble(1).toFloat()
+            val from = segment.getDouble(2).toFloat()
+            val to = segment.getDouble(3).toFloat()
             if (horizontal && fixed >= maxY) continue
             if (!horizontal && from >= maxY) continue
-            stroke.strokeWidth = if (a.getInt(4) >= 3) 1.7f else .75f
-            if (horizontal) canvas.drawLine(from, fixed, to, fixed, stroke)
-            else canvas.drawLine(fixed, from, fixed, min(to, maxY), stroke)
+            stroke.strokeWidth = if (segment.getInt(4) >= 3) 1.7f else .75f
+            for ((start,end) in visiblePieces(horizontal,fixed,from,
+                    if (horizontal) to else minOf(to,maxY))) {
+                if (end - start < .08f) continue
+                if (horizontal) canvas.drawLine(start,fixed,end,fixed,stroke)
+                else canvas.drawLine(fixed,start,fixed,end,stroke)
+            }
         }
 
         val styles = spec.getJSONArray("styles")
-        val cells = page.getJSONArray("cells")
         for (i in 0 until cells.length()) {
             val a = cells.getJSONArray(i)
             val ref = a.getString(0)
