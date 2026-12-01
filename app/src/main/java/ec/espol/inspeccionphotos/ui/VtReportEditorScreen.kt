@@ -42,6 +42,7 @@ fun VtReportEditorScreen(
         val loaded = store.load(folder.id) ?: store.fresh(folder,companyName)
         mutableStateOf(store.normalizeLinks(loaded, VtEvidenceCollector.collect(folder)))
     }
+    var saveError by remember(folder.id) { mutableStateOf<String?>(null) }
     var tab by remember(folder.id) { mutableStateOf("Datos") }
     var editingJointId by remember { mutableStateOf<String?>(null) }
     var assigningPhotoKey by remember { mutableStateOf<String?>(null) }
@@ -51,16 +52,23 @@ fun VtReportEditorScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(report) {
-        delay(400)
-        withContext(Dispatchers.IO) { store.save(report) }
+        delay(700)
+        val result = withContext(Dispatchers.IO) {
+            runCatching { store.save(report) }
+        }
+        saveError = result.exceptionOrNull()?.message
+    }
+    fun saveThen(action: () -> Unit) {
+        runCatching { store.save(report) }
+            .onSuccess { saveError = null; action() }
+            .onFailure { saveError = it.message ?: "No se pudo guardar el informe VT" }
     }
     fun update(transform: (VtReport) -> VtReport) { report = transform(report) }
     val updateJoint: (VtJoint) -> Unit = { changed ->
         update { it.copy(joints=it.joints.map { old -> if(old.id==changed.id) changed else old }) }
     }
     Dialog(onDismissRequest = {
-        store.save(report)
-        onDismiss()
+        saveThen(onDismiss)
     },properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Surface(Modifier.fillMaxSize(),color=palette.bg) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -68,15 +76,19 @@ fun VtReportEditorScreen(
                     Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=6.dp),
                     verticalAlignment=Alignment.CenterVertically
                 ) {
-                    TextButton(onClick={store.save(report);onDismiss()}) { Text("‹ Volver") }
+                    TextButton(onClick={saveThen(onDismiss)}) { Text("‹ Volver") }
                     Column(Modifier.weight(1f).padding(start=6.dp)) {
                         Text("Inspección Visual VT",color=palette.text,fontWeight=FontWeight.Bold,fontSize=16.sp)
                         Text(folder.name,color=palette.muted,fontSize=11.sp,maxLines=1,
                             overflow=TextOverflow.Ellipsis)
                     }
-                    FilledTonalButton(onClick={store.save(report);onShare(report)}) {
+                    FilledTonalButton(onClick={saveThen { onShare(report) }}) {
                         Text("Compartir PDF",fontSize=12.sp)
                     }
+                }
+                saveError?.let { message ->
+                    Text("No se guardaron los datos: $message", color=MaterialTheme.colorScheme.error,
+                        fontSize=11.sp, modifier=Modifier.fillMaxWidth().padding(9.dp))
                 }
                 ScrollableTabRow(
                     selectedTabIndex=listOf("Datos","Juntas","Fotos","Informe").indexOf(tab).coerceAtLeast(0),
@@ -181,7 +193,7 @@ fun VtReportEditorScreen(
                                     Text("Evidencia fotográfica",color=palette.text,fontWeight=FontWeight.Bold)
                                     Text("${photos.size} foto(s) disponibles automáticamente",color=palette.muted,fontSize=11.sp)
                                 }
-                                Button(onClick={store.save(report);onTakePhoto()}) { Text("+ Foto") }
+                                Button(onClick={saveThen(onTakePhoto)}) { Text("+ Foto") }
                             }
                             Spacer(Modifier.height(8.dp))
                             Text("Incluye las fotografías de esta carpeta y todos sus subniveles. Puedes vincular cada foto a una junta; las demás se agrupan por carpeta.",
@@ -256,7 +268,7 @@ fun VtReportEditorScreen(
                             Spacer(Modifier.height(10.dp))
                             Button(
                                 modifier=Modifier.fillMaxWidth(),
-                                onClick={store.save(report);onShare(report)}
+                                onClick={saveThen { onShare(report) }}
                             ){Text("Generar y compartir informe VT completo")}
                             Spacer(Modifier.height(15.dp))
                             Text("Vista previa del PDF real (primeras 3 páginas, sin cargar todo el archivo)",
