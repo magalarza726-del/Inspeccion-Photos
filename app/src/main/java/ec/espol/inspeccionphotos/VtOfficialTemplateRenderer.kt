@@ -75,7 +75,7 @@ internal object VtOfficialTemplateRenderer {
         val column = ref.takeWhile { it.isLetter() }
         val rowNorm = if (row in 69..138) row - 68 else row
 
-        if (rowNorm in 50..63) {
+        if (row in 50..63) {
             val j = report.joints.getOrNull(rowNorm - 50)
             if (j == null) return ""
             return when (column) {
