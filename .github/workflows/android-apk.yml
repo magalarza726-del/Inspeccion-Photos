@@ -1,4 +1,4 @@
-name: Importar proyecto Android, compilar y publicar APK
+name: Compilar INSPECCIÓN PHOTOS MEGAESTRUCTURAS y publicar APK
 
 on:
   push:
@@ -123,6 +123,20 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest --no-daemon
 
+      - name: Verificar nuevo paquete, nombre y firma del APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          aapt="$sdk/build-tools/36.0.0/aapt"
+          signer="$sdk/build-tools/36.0.0/apksigner"
+          "$aapt" dump badging "$apk" | tee "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "package: name='ec.espol.inspeccionphotos.megaestructuras'" "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "application-label:'INSPECCIÓN PHOTOS MEGAESTRUCTURAS'" "$RUNNER_TEMP/apk-badging.txt"
+          "$signer" verify --verbose --print-certs "$apk"
+
       - name: Preparar archivo APK
         shell: bash
         run: |
@@ -140,12 +154,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
-          name: Inspeccion Photos - compilación ${{ github.run_number }}
+          name: INSPECCIÓN PHOTOS MEGAESTRUCTURAS - APK ${{ github.run_number }}
           make_latest: true
           generate_release_notes: false
           body: |
-            APK de prueba creado automáticamente desde el proyecto Android Studio.
-            Se distribuye como debug APK. Para actualizar sin desinstalar,
-            configura una firma de aplicación persistente.
+            Edición independiente: INSPECCIÓN PHOTOS MEGAESTRUCTURAS.
+            Nuevo paquete: ec.espol.inspeccionphotos.megaestructuras.
+            Puede instalarse junto a la app anterior ec.espol.inspeccionphotos.
+            La firma debug se verifica con apksigner; todavía no es una firma de
+            distribución permanente para actualizaciones futuras.
+            Los datos no se migran automáticamente: exporta tu proyecto ZIP
+            de la app anterior e impórtalo en esta edición si lo necesitas.
+            Google Drive requiere credenciales OAuth para el paquete y la
+            huella digital del certificado de esta edición.
           files: Inspeccion-Photos.apk
           fail_on_unmatched_files: true
