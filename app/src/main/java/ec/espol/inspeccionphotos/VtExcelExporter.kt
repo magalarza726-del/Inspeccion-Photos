@@ -188,13 +188,49 @@ object VtExcelExporter {
         val groups=normalGroups+listOf(photoEvidence.takeLast(closingCount))
         groups.forEachIndexed { pageIndex, photosOnPage ->
             val isClosing=pageIndex==groups.lastIndex
-            val start=pageIndex*44+1
-            set(start,1,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA",4)
-            merge(1,start,15,start+1)
+            val start=pageIndex*64+1
+            // Encabezado repetido de la hoja oficial, con sus dos logotipos.
+            val aceroggal=pictures.getOrNull(1)
+            val acciona=pictures.getOrNull(0)
+            aceroggal?.let {
+                pictures.add(Picture(2,0,start-1,3,start+5,it.source,"ACEROGGAL"))
+            }
+            acciona?.let {
+                pictures.add(Picture(2,12,start-1,15,start+5,it.source,"ACCIONA"))
+            }
+            set(start,4,"INFORME DE INSPECCIÓN VISUAL DE SOLDADURA",4)
+            merge(4,start,12,start+5)
+            fun headerLine(
+                off:Int,left:String,leftValue:String,
+                right:String="",rightValue:String=""
+            ) {
+                val rr=start+off
+                set(rr,1,left,4);merge(1,rr,3,rr)
+                set(rr,4,leftValue);merge(4,rr,9,rr)
+                if(right.isNotBlank()) {
+                    set(rr,10,right,4);merge(10,rr,12,rr)
+                    set(rr,13,rightValue);merge(13,rr,15,rr)
+                }
+            }
+            headerLine(7,"ELABORADO POR:",report.preparedBy,"INFORME No.:",report.number)
+            headerLine(8,"FECHA:",report.reportDate,"REVISIÓN No.:",report.revision)
+            headerLine(9,"CLIENTE:",report.client,"PÁGINA No.:","${pageIndex+3}")
+            headerLine(10,"PROYECTO:",report.project)
+            headerLine(11,"LUGAR DE ENSAYO:",report.testLocation)
+            headerLine(12,"CONTRATISTA:",report.contractor,"FISCALIZADOR:",report.supervisor)
+            headerLine(13,"SOLDADOR 1:",report.officialCells["G16"].orEmpty(),
+                "C.I. / ESTAMPA:", listOf(report.officialCells["W16"].orEmpty(),
+                    report.officialCells["AG16"].orEmpty()).joinToString(" / "))
+            headerLine(14,"SOLDADOR 2:",report.officialCells["G17"].orEmpty(),
+                "C.I. / ESTAMPA:", listOf(report.officialCells["W17"].orEmpty(),
+                    report.officialCells["AG17"].orEmpty()).joinToString(" / "))
+            headerLine(15,"REFERENCIA:",report.reference)
+            set(start+17,1,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA",4)
+            merge(1,start+17,15,start+18)
             photosOnPage.forEachIndexed { i,photo ->
                 val top=if(isClosing) {
-                    if(photosOnPage.size<=3) start+4 else start+3+(i/2)*9
-                } else if(i<2)start+4 else start+22
+                    if(photosOnPage.size<=3)start+21 else start+20+(i/2)*9
+                } else if(i<2)start+21 else start+41
                 val left=if(isClosing){
                     if(photosOnPage.size<=3)1+i*5 else 2+(i%2)*7
                 }else if(i<2)2+i*8 else 1+(i-2)*5
@@ -207,8 +243,8 @@ object VtExcelExporter {
                 val joint=report.joints.firstOrNull { joint ->
                     joint.id==(report.photoJointIds[photo.key]?:report.photoJointIds[photo.path])
                 }
-                val caption=listOfNotNull(joint?.number,photo.photo.observation.takeIf{it.isNotBlank()})
-                    .joinToString(" · ")
+                val caption=listOfNotNull(joint?.number,
+                    photo.photo.observation.takeIf{it.isNotBlank()}).joinToString(" · ")
                 set(imageEnd+1,left,caption)
                 merge(left,imageEnd+1,right,imageEnd+1)
                 val stagedImage=runCatching {
@@ -224,8 +260,8 @@ object VtExcelExporter {
                     stagedImage,"Evidencia ${photo.photo.name}"))
             }
         }
-        val lastStart=(groups.size-1)*44+1
-        val endPageRow=lastStart+19
+        val lastStart=(groups.size-1)*64+1
+        val endPageRow=lastStart+38
         set(endPageRow,1,"OBSERVACIONES:",4)
         merge(1,endPageRow,15,endPageRow)
         val notes=buildList{
@@ -243,7 +279,7 @@ object VtExcelExporter {
                 set(obsRow,1,it);merge(1,obsRow,15,obsRow);obsRow++
             }
         }
-        val signRow=maxOf(obsRow+1,lastStart+31)
+        val signRow=maxOf(obsRow+1,lastStart+51)
         listOf("INSPECCIONADO POR:","REVISADO POR:","APROBADO POR:").forEachIndexed { k,v->
             val x=k*5+1;set(signRow,x,v,4);merge(x,signRow,x+4,signRow+1)
             val signer=when(k){0->report.inspectedBy;1->report.reviewedBy;else->report.approvedBy}
@@ -262,6 +298,13 @@ object VtExcelExporter {
         sheet2.append("</mergeCells><printOptions horizontalCentered=\"1\"/>")
         sheet2.append("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.4\" bottom=\"0.4\" header=\"0\" footer=\"0\"/>")
         sheet2.append("<pageSetup orientation=\"portrait\" paperSize=\"9\" fitToWidth=\"1\" fitToHeight=\"0\"/>")
+        if(groups.size>1) {
+            sheet2.append("<rowBreaks count=\"${groups.size-1}\" manualBreakCount=\"${groups.size-1}\">")
+            for(i in 1 until groups.size) {
+                sheet2.append("<brk id=\"${i*64}\" max=\"16383\" man=\"1\"/>")
+            }
+            sheet2.append("</rowBreaks>")
+        }
         sheet2.append("<drawing r:id=\"rId1\"/></worksheet>")
 
         val styleXml=buildString {
