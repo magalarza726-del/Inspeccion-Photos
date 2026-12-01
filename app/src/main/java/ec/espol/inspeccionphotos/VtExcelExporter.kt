@@ -1,0 +1,310 @@
+package ec.espol.inspeccionphotos
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Exportador XLSX sin librerías de escritorio incompatibles con Android.
+ * Reutiliza exactamente el inventario de celdas, estilos, combinaciones,
+ * dimensiones e imágenes del formato oficial empleado en el PDF.
+ *
+ * Hoja 1: páginas 1 y 2 del Excel original.
+ * Hoja 2: anexo fotográfico, observaciones y firmas.
+ * Los archivos son Office Open XML válidos, con imágenes JPEG incrustadas.
+ */
+object VtExcelExporter {
+    private const val NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    private const val REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    private const val PKGREL = "http://schemas.openxmlformats.org/package/2006/relationships"
+    private const val DRAW = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
+    private const val A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    private data class Picture(val sheet:Int,val col:Int,val row:Int,val endCol:Int,
+        val endRow:Int,val bytes:ByteArray,val description:String)
+    private fun esc(s:String):String = buildString {
+        s.forEach { ch -> append(when(ch) {
+            '&' -> "&amp;"; '<' -> "&lt;"; '>' -> "&gt;"; '"' -> "&quot;"
+            '\'' -> "&apos;"; else -> ch.toString()
+        }) }
+    }
+    private fun colName(n:Int):String {
+        var number=n;var out=""
+        while(number>0){number--;out=('A'+number%26)+out;number/=26}
+        return out
+    }
+    private fun pxOffset(values:JSONArray):FloatArray {
+        val out=FloatArray(values.length()+1)
+        for(i in 0 until values.length())out[i+1]=out[i]+values.getDouble(i).toFloat()
+        return out
+    }
+    private fun indexAt(values:FloatArray,v:Float):Int {
+        for(i in 0 until values.lastIndex)if(v<values[i+1])return i
+        return (values.lastIndex-1).coerceAtLeast(0)
+    }
+    private fun write(zip:ZipOutputStream,path:String,s:String) {
+        zip.putNextEntry(ZipEntry(path))
+        zip.write(s.toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+    }
+    private fun writeBytes(zip:ZipOutputStream,path:String,bytes:ByteArray) {
+        zip.putNextEntry(ZipEntry(path))
+        zip.write(bytes)
+        zip.closeEntry()
+    }
+    private fun cell(ref:String,value:String,style:Int=0):String {
+        return if(value.isEmpty()) "<c r=\"$ref\" s=\"$style\"/>"
+        else "<c r=\"$ref\" s=\"$style\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${esc(value)}</t></is></c>"
+    }
+    private fun joinRow(row:Int,cells:List<String>,height:Float=15f):String =
+        "<row r=\"$row\" ht=\"${"%.2f".format(java.util.Locale.US,height)}\" customHeight=\"1\">" +
+        cells.joinToString("")+"</row>"
+
+    fun createXlsx(context:Context,folder:Inspection,report:VtReport):File {
+        val src=VtOfficialTemplateRenderer.template(context)
+        val pages=src.getJSONArray("pages")
+        val styles=src.getJSONArray("styles")
+        val cols=src.getJSONArray("cols")
+        val photoEvidence=VtEvidenceCollector.collect(folder)
+        val pictures=mutableListOf<Picture>()
+        val rowMap=sortedMapOf<Int,MutableList<String>>()
+        val heights=mutableMapOf<Int,Float>()
+        val merges=mutableListOf<String>()
+        val total=2+(photoEvidence.size+4)/5+1
+
+        for(p in 0 until pages.length()) {
+            val page=pages.getJSONObject(p)
+            val first=page.getInt("start")
+            val rowHeights=page.getJSONArray("rows")
+            for(i in 0 until rowHeights.length())heights[first+i]=rowHeights.getDouble(i).toFloat()
+            val cells=page.getJSONArray("cells")
+            for(i in 0 until cells.length()) {
+                val row=cells.getJSONArray(i)
+                val ref=row.getString(0)
+                val startCol=row.getInt(1)
+                val spanCol=row.getInt(3)
+                val spanRow=row.getInt(4)
+                val number=ref.dropWhile { it.isLetter() }.toInt()
+                val output=VtOfficialTemplateRenderer.value(ref,report,p+1,total)
+                    ?:row.getString(6)
+                rowMap.getOrPut(number){mutableListOf()}.add(cell(ref,output,row.getInt(5)+1))
+                if(spanCol>1 || spanRow>1) {
+                    val last=colName(startCol+spanCol-1)+"${number+spanRow-1}"
+                    merges.add("$ref:$last")
+                }
+            }
+            val xx=pxOffset(cols)
+            val yy=pxOffset(rowHeights)
+            val images=page.getJSONArray("img")
+            val atlas=context.assets.open("vt_official/atlas.jpg").use { BitmapFactory.decodeStream(it) }
+            if(atlas!=null) {
+                try {
+                    for(i in 0 until images.length()) {
+                        val img=images.getJSONArray(i)
+                        val source=when(img.getInt(0)){
+                            1->Rect(0,0,200,95)
+                            2->Rect(0,100,295,340)
+                            3->Rect(300,100,595,340)
+                            4->Rect(205,0,405,95)
+                            else->continue
+                        }
+                        val bmp=Bitmap.createBitmap(atlas,source.left,source.top,source.width(),source.height())
+                        val buffer=ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG,88,buffer)
+                        bmp.recycle()
+                        val x=img.getDouble(1).toFloat()
+                        val y=img.getDouble(2).toFloat()
+                        val x2=x+img.getDouble(3).toFloat()
+                        val y2=y+img.getDouble(4).toFloat()
+                        pictures.add(Picture(1,indexAt(xx,x),first-1+indexAt(yy,y),
+                            indexAt(xx,x2)+1,first-1+indexAt(yy,y2)+1,buffer.toByteArray(),
+                            "Imagen original del informe VT"))
+                    }
+                }finally{atlas.recycle()}
+            }
+        }
+
+        val sheet1=StringBuilder()
+        sheet1.append("<worksheet xmlns=\"$NS\" xmlns:r=\"$REL\">")
+        sheet1.append("<sheetViews><sheetView showGridLines=\"0\" workbookViewId=\"0\"/></sheetViews>")
+        sheet1.append("<sheetFormatPr defaultRowHeight=\"15\"/><cols>")
+        for(i in 0 until cols.length()){
+            val width=(cols.getDouble(i)/6.8).coerceIn(2.4,15.0)
+            sheet1.append("<col min=\"${i+1}\" max=\"${i+1}\" width=\"${"%.3f".format(java.util.Locale.US,width)}\" customWidth=\"1\"/>")
+        }
+        sheet1.append("</cols><sheetData>")
+        for(row in 1..138)sheet1.append(joinRow(row,rowMap[row].orEmpty(),heights[row]?:12f))
+        sheet1.append("</sheetData>")
+        if(merges.isNotEmpty()){
+            sheet1.append("<mergeCells count=\"${merges.size}\">")
+            merges.forEach { sheet1.append("<mergeCell ref=\"$it\"/>") }
+            sheet1.append("</mergeCells>")
+        }
+        sheet1.append("<printOptions horizontalCentered=\"1\"/><pageMargins left=\"0.2\" right=\"0.2\" top=\"0.35\" bottom=\"0.35\" header=\"0\" footer=\"0\"/>")
+        sheet1.append("<pageSetup orientation=\"portrait\" paperSize=\"9\" fitToWidth=\"1\" fitToHeight=\"0\"/>")
+        sheet1.append("<rowBreaks count=\"1\" manualBreakCount=\"1\"><brk id=\"68\" max=\"16383\" man=\"1\"/></rowBreaks>")
+        sheet1.append("<drawing r:id=\"rId1\"/></worksheet>")
+
+        val photoRows=sortedMapOf<Int,MutableList<String>>()
+        val photoMerges=mutableListOf<String>()
+        fun set(row:Int,col:Int,value:String,style:Int=0){
+            photoRows.getOrPut(row){mutableListOf()}.add(cell(colName(col)+row,value,style))
+        }
+        fun merge(c1:Int,r1:Int,c2:Int,r2:Int){
+            photoMerges.add("${colName(c1)}$r1:${colName(c2)}$r2")
+        }
+        var cursor=0
+        var pageNumber=0
+        val totalPhotoPages=if(photoEvidence.isEmpty())1 else (photoEvidence.size+4)/5
+        while(cursor<photoEvidence.size||pageNumber==0){
+            val start=pageNumber*44+1
+            set(start,1,"REPORTE FOTOGRÁFICO: INSPECCIÓN VISUAL DE SOLDADURA",4)
+            merge(1,start,15,start+1)
+            val count=minOf(5,photoEvidence.size-cursor)
+            for(i in 0 until count){
+                val photo=photoEvidence[cursor+i]
+                val top=if(i<2) start+4 else start+22
+                val left=if(i<2) 2+i*8 else 1+(i-2)*5
+                val right=if(i<2) left+5 else left+3
+                set(top-1,left,photo.photo.name,2)
+                merge(left,top-1,right,top-1)
+                val joint=report.joints.firstOrNull { joint ->
+                    joint.id == (report.photoJointIds[photo.key]?:report.photoJointIds[photo.path])
+                }
+                val caption=listOfNotNull(joint?.number,photo.photo.observation.takeIf{it.isNotBlank()})
+                    .joinToString(" · ")
+                set(top+14,left,caption)
+                merge(left,top+14,right,top+15)
+                val image=runCatching {
+                    val bmp=ImageOrientationUtils.decodeOrientedBitmap(File(photo.path),950)
+                    if(bmp==null) null else {
+                        val b=ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG,80,b)
+                        bmp.recycle()
+                        b.toByteArray()
+                    }
+                }.getOrNull()
+                if(image!=null) pictures.add(Picture(2,left-1,top-1,right,top+12,
+                    image,"Evidencia ${photo.photo.name}"))
+            }
+            cursor+=count
+            pageNumber++
+        }
+        val endPageRow=pageNumber*44+1
+        set(endPageRow,1,"OBSERVACIONES:",4);merge(1,endPageRow,15,endPageRow)
+        val notes=buildList{
+            if(report.generalNotes.isNotBlank())add(report.generalNotes)
+            report.joints.filter { it.observations.isNotBlank() }.forEach {
+                add("${it.number}: ${it.observations}")
+            }
+            photoEvidence.filter { it.photo.observation.isNotBlank() }.forEach {
+                add("${it.photo.name}: ${it.photo.observation}")
+            }
+        }
+        var obsRow=endPageRow+1
+        for(note in notes){
+            note.chunked(105).forEach {
+                set(obsRow,1,it);merge(1,obsRow,15,obsRow);obsRow++
+            }
+        }
+        val signRow=obsRow+2
+        listOf("INSPECCIONADO POR:","REVISADO POR:","APROBADO POR:").forEachIndexed { k,v->
+            val x=k*5+1;set(signRow,x,v,4);merge(x,signRow,x+4,signRow+1)
+            val signer=when(k){0->report.inspectedBy;1->report.reviewedBy;else->report.approvedBy}
+            set(signRow+6,x,signer,2);merge(x,signRow+6,x+4,signRow+7)
+            set(signRow+8,x,"Fecha: ${report.reportDate}",0);merge(x,signRow+8,x+4,signRow+8)
+        }
+        val sheet2=StringBuilder()
+        sheet2.append("<worksheet xmlns=\"$NS\" xmlns:r=\"$REL\"><sheetViews><sheetView showGridLines=\"0\" workbookViewId=\"0\"/></sheetViews>")
+        sheet2.append("<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\" max=\"15\" width=\"6.4\" customWidth=\"1\"/></cols><sheetData>")
+        for(row in 1..signRow+10)sheet2.append(joinRow(row,photoRows[row].orEmpty()))
+        sheet2.append("</sheetData><mergeCells count=\"${photoMerges.size}\">")
+        photoMerges.forEach{sheet2.append("<mergeCell ref=\"$it\"/>")}
+        sheet2.append("</mergeCells><printOptions horizontalCentered=\"1\"/>")
+        sheet2.append("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.4\" bottom=\"0.4\" header=\"0\" footer=\"0\"/>")
+        sheet2.append("<pageSetup orientation=\"portrait\" paperSize=\"9\" fitToWidth=\"1\" fitToHeight=\"0\"/>")
+        sheet2.append("<drawing r:id=\"rId1\"/></worksheet>")
+
+        val styleXml=buildString {
+            append("<styleSheet xmlns=\"$NS\"><fonts count=\"${styles.length()+1}\">")
+            append("<font><sz val=\"10\"/><name val=\"Arial\"/></font>")
+            for(i in 0 until styles.length()){
+                val st=styles.getJSONArray(i)
+                append("<font><sz val=\"${st.getDouble(0)/10}\"/>")
+                if(st.getInt(1)==1)append("<b/>")
+                append("<name val=\"Arial\"/><color rgb=\"FF${st.getString(5)}\"/></font>")
+            }
+            append("</fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>")
+            append("<borders count=\"2\"><border><left/><right/><top/><bottom/><diagonal/></border>")
+            append("<border><left style=\"thin\"><color rgb=\"FF000000\"/></left><right style=\"thin\"><color rgb=\"FF000000\"/></right><top style=\"thin\"><color rgb=\"FF000000\"/></top><bottom style=\"thin\"><color rgb=\"FF000000\"/></bottom><diagonal/></border></borders>")
+            append("<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>")
+            append("<cellXfs count=\"${styles.length()+2}\"><xf fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\"/>")
+            for(i in 0 until styles.length()){
+                val st=styles.getJSONArray(i)
+                val align=when(st.getString(2)){"c"->"center";"r"->"right";else->"left"}
+                append("<xf fontId=\"${i+1}\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\">")
+                append("<alignment horizontal=\"$align\" vertical=\"center\" wrapText=\"${st.getInt(4)}\"/></xf>")
+            }
+            append("<xf fontId=\"1\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\"/>")
+            append("</cellXfs></styleSheet>")
+        }
+
+        val dir=File(context.cacheDir,"exports").apply{mkdirs()}
+        val target=File(dir,"VT_${report.number.ifBlank{folder.name}.replace(Regex("[^A-Za-z0-9._-]"),"_").take(44)}_${System.currentTimeMillis()}.xlsx")
+        ZipOutputStream(FileOutputStream(target).buffered()).use { zip ->
+            write(zip,"[Content_Types].xml",buildString {
+                append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+                append("<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">")
+                append("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>")
+                append("<Default Extension=\"xml\" ContentType=\"application/xml\"/>")
+                append("<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>")
+                append("<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>")
+                append("<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>")
+                for(i in 1..2) {
+                    append("<Override PartName=\"/xl/worksheets/sheet$i.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>")
+                    append("<Override PartName=\"/xl/drawings/drawing$i.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawing+xml\"/>")
+                }
+                append("</Types>")
+            })
+            write(zip,"_rels/.rels","<Relationships xmlns=\"$PKGREL\"><Relationship Id=\"rId1\" Type=\"$REL/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
+            write(zip,"xl/workbook.xml","<workbook xmlns=\"$NS\" xmlns:r=\"$REL\"><sheets><sheet name=\"FORMATO OFICIAL VT\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"ANEXO FOTOGRÁFICO\" sheetId=\"2\" r:id=\"rId2\"/></sheets><calcPr calcId=\"0\"/></workbook>")
+            write(zip,"xl/_rels/workbook.xml.rels","<Relationships xmlns=\"$PKGREL\"><Relationship Id=\"rId1\" Type=\"$REL/worksheet\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Type=\"$REL/worksheet\" Target=\"worksheets/sheet2.xml\"/><Relationship Id=\"rId3\" Type=\"$REL/styles\" Target=\"styles.xml\"/></Relationships>")
+            write(zip,"xl/styles.xml",styleXml)
+            write(zip,"xl/worksheets/sheet1.xml",sheet1.toString())
+            write(zip,"xl/worksheets/sheet2.xml",sheet2.toString())
+            for(sheet in 1..2){
+                write(zip,"xl/worksheets/_rels/sheet$sheet.xml.rels",
+                    "<Relationships xmlns=\"$PKGREL\"><Relationship Id=\"rId1\" Type=\"$REL/drawing\" Target=\"../drawings/drawing$sheet.xml\"/></Relationships>")
+                val pics=pictures.filter { it.sheet==sheet }
+                val drawing=StringBuilder("<xdr:wsDr xmlns:xdr=\"$DRAW\" xmlns:a=\"$A\" xmlns:r=\"$REL\">")
+                pics.forEachIndexed { i,pic->
+                    drawing.append("<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from>")
+                    drawing.append("<xdr:col>${pic.col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${pic.row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>")
+                    drawing.append("<xdr:to><xdr:col>${pic.endCol}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${pic.endRow}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>")
+                    drawing.append("<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"${i+1}\" name=\"Fotografía ${i+1}\" descr=\"${esc(pic.description)}\"/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>")
+                    drawing.append("<xdr:blipFill><a:blip r:embed=\"rId${i+1}\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>")
+                    drawing.append("<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1\" cy=\"1\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>")
+                }
+                drawing.append("</xdr:wsDr>")
+                write(zip,"xl/drawings/drawing$sheet.xml",drawing.toString())
+                val rels=buildString {
+                    append("<Relationships xmlns=\"$PKGREL\">")
+                    pics.forEachIndexed { i,_ ->
+                        append("<Relationship Id=\"rId${i+1}\" Type=\"$REL/image\" Target=\"../media/s${sheet}_p${i+1}.jpg\"/>")
+                    }
+                    append("</Relationships>")
+                }
+                write(zip,"xl/drawings/_rels/drawing$sheet.xml.rels",rels)
+                pics.forEachIndexed { i,pic -> writeBytes(zip,"xl/media/s${sheet}_p${i+1}.jpg",pic.bytes) }
+            }
+        }
+        return target
+    }
+}
