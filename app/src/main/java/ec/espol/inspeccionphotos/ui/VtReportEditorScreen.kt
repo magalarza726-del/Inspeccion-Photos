@@ -1,5 +1,7 @@
 package ec.espol.inspeccionphotos.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -51,6 +53,19 @@ fun VtReportEditorScreen(
     val photos = remember(folder) { VtEvidenceCollector.collect(folder) }
     val jointById = remember(report.joints) { report.joints.associateBy { it.id } }
     val context = androidx.compose.ui.platform.LocalContext.current
+    var logoSide by remember { mutableStateOf<String?>(null) }
+    var importingSide by remember { mutableStateOf<String?>(null) }
+    val importLogo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            runCatching { VtLogoLibrary.import(context, uri) }
+                .onSuccess { id ->
+                    report = if (importingSide == "left") report.copy(leftLogoId = id)
+                        else report.copy(rightLogoId = id)
+                    logoSide = null
+                }.onFailure { saveError = it.message ?: "Error al importar logo" }
+        }
+        importingSide = null
+    }
 
     LaunchedEffect(report) {
         delay(700)
@@ -147,7 +162,9 @@ fun VtReportEditorScreen(
                                             inspectedRole=d.inspectedRole,
                                             reviewedRole=d.reviewedRole,
                                             approvedRole=d.approvedRole,
-                                            officialCells=report.officialCells+d.officialCells
+                                            officialCells=report.officialCells+d.officialCells,
+                                            photoColumns=d.photoColumns,photoRows=d.photoRows,
+                                            leftLogoId=d.leftLogoId,rightLogoId=d.rightLogoId
                                         )
                                         android.widget.Toast.makeText(context,
                                             "Predeterminados aplicados",
@@ -325,9 +342,45 @@ fun VtReportEditorScreen(
                                 }
                                 Spacer(Modifier.height(9.dp))
                             }
-                            Text("Las primeras dos páginas conservan el Excel oficial; las fotografías y sus observaciones se añaden a continuación sin modificar el formato.",
+                            Text("Las primeras dos páginas conservan el Excel oficial. La cuadrícula se aplica solo al anexo.",
                                 color=palette.muted,fontSize=11.sp)
                             Spacer(Modifier.height(10.dp))
+                            Text("Diseño fotográfico",color=palette.text,fontWeight=FontWeight.Bold)
+                            Text("Las fotografías mantienen su proporción, salvo recortes realizados con el editor.",
+                                color=palette.muted,fontSize=11.sp)
+                            Row(verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                                Text("Columnas",color=palette.text,fontSize=12.sp)
+                                (2..4).forEach { n ->
+                                    FilterChip(selected=report.photoColumns==n,onClick={
+                                        update { it.copy(photoColumns=n) }
+                                    },label={Text("$n")})
+                                }
+                            }
+                            Row(verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                                Text("Filas",color=palette.text,fontSize=12.sp)
+                                (2..4).forEach { n ->
+                                    FilterChip(selected=report.photoRows==n,onClick={
+                                        update { it.copy(photoRows=n) }
+                                    },label={Text("$n")})
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text("Logos del encabezado",color=palette.text,fontWeight=FontWeight.Bold)
+                            Text("Biblioteca reutilizable para todos los informes.",
+                                color=palette.muted,fontSize=11.sp)
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick={logoSide="left"},modifier=Modifier.weight(1f)) {
+                                    Text("Izquierdo: " + (if(report.leftLogoId.isBlank()) "Original"
+                                        else VtLogoLibrary.title(report.leftLogoId)),fontSize=10.sp,maxLines=1)
+                                }
+                                OutlinedButton(onClick={logoSide="right"},modifier=Modifier.weight(1f)) {
+                                    Text("Derecho: " + (if(report.rightLogoId.isBlank()) "Original"
+                                        else VtLogoLibrary.title(report.rightLogoId)),fontSize=10.sp,maxLines=1)
+                                }
+                            }
+                            Spacer(Modifier.height(9.dp))
                             Row(Modifier.fillMaxWidth(),
                                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Button(
@@ -360,6 +413,36 @@ fun VtReportEditorScreen(
                 }
             }
         }
+    }
+    logoSide?.let { side ->
+        AlertDialog(
+            onDismissRequest={logoSide=null},
+            title={Text(if(side=="left") "Logo izquierdo" else "Logo derecho")},
+            text={
+                Column(Modifier.heightIn(max=350.dp).verticalScroll(rememberScrollState())) {
+                    Text("Biblioteca de logos",fontSize=12.sp)
+                    OutlinedButton(onClick={
+                        importingSide=side
+                        importLogo.launch("image/*")
+                    },modifier=Modifier.fillMaxWidth()) { Text("Añadir logo a la biblioteca") }
+                    TextButton(onClick={
+                        update { if(side=="left") it.copy(leftLogoId="")
+                            else it.copy(rightLogoId="") }
+                        logoSide=null
+                    }) { Text("Usar logo original") }
+                    VtLogoLibrary.all(context).forEach { file ->
+                        TextButton(onClick={
+                            update { if(side=="left") it.copy(leftLogoId=file.name)
+                                else it.copy(rightLogoId=file.name) }
+                            logoSide=null
+                        },modifier=Modifier.fillMaxWidth()) {
+                            Text(VtLogoLibrary.title(file.name),maxLines=2)
+                        }
+                    }
+                }
+            },
+            confirmButton={TextButton(onClick={logoSide=null}) { Text("Cerrar") }}
+        )
     }
     report.joints.firstOrNull { it.id==editingJointId }?.let { joint ->
         VtJointEditDialog(
