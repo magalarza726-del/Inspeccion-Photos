@@ -891,6 +891,9 @@ fun InspeccionPhotosApp() {
                 put("path", photo.path)
                 put("observation", photo.observation)
                 put("originalPath", photo.originalPath)
+                put("id", photo.id)
+                put("createdAtMillis", photo.createdAtMillis)
+                put("modifiedAtMillis", photo.modifiedAtMillis)
             }.toString()
             sendToTrash(TrashType.PHOTO, photo.name, payload, folderId)
             updateFolder(folderId) {
@@ -1160,8 +1163,20 @@ fun InspeccionPhotosApp() {
                                 TrashType.PHOTO -> {
                                     val json = org.json.JSONObject(entry.payload)
                                     val photo = PhotoItem(
-                                        json.getString("name"), json.getString("path"),
-                                        json.optString("observation"), json.optString("originalPath")
+                                        name = json.getString("name"),
+                                        path = json.getString("path"),
+                                        observation = json.optString("observation"),
+                                        originalPath = json.optString("originalPath"),
+                                        id = json.optString("id").takeIf { it.isNotBlank() }
+                                            ?: UUID.nameUUIDFromBytes(
+                                                json.getString("path").toByteArray(Charsets.UTF_8)
+                                            ).toString(),
+                                        createdAtMillis = json.optLong("createdAtMillis",
+                                            File(json.getString("path")).lastModified().takeIf { it > 0L }
+                                                ?: System.currentTimeMillis()),
+                                        modifiedAtMillis = json.optLong("modifiedAtMillis",
+                                            File(json.getString("path")).lastModified().takeIf { it > 0L }
+                                                ?: System.currentTimeMillis())
                                     )
                                     val parent = entry.parentId?.let { InspectionTree.find(folders, it) }
                                     if (parent != null) {
